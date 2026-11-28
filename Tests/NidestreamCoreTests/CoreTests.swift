@@ -212,6 +212,62 @@ enum CCCryptShim {
     }
 }
 
+@Suite struct NativeMessagingTests {
+    @Test func readsFramedMessagesUntilThePipeCloses() throws {
+        let pipe = Pipe()
+        let launch = Data(#"{"type":"launch"}"#.utf8)
+        pipe.fileHandleForWriting.write(NativeMessaging.frame(launch) + NativeMessaging.frame(Data("{}".utf8)))
+        try pipe.fileHandleForWriting.close()
+        #expect(NativeMessaging.readMessage(from: pipe.fileHandleForReading) == launch)
+        #expect(NativeMessaging.readMessage(from: pipe.fileHandleForReading) == Data("{}".utf8))
+        #expect(NativeMessaging.readMessage(from: pipe.fileHandleForReading) == nil)
+    }
+
+    @Test func lengthComesFirstInNativeByteOrder() {
+        #expect(NativeMessaging.frame(Data("abc".utf8)) == Data([3, 0, 0, 0]) + Data("abc".utf8))
+    }
+
+    @Test func recognisesBrowsersStartingTheHost() {
+        #expect(NativeMessaging.isHostInvocation(["/Applications/Nidestream.app/Contents/MacOS/Nidestream", "chrome-extension://kboahcjheknjggmjjgdakfpjolbppgmf/"]))
+        #expect(NativeMessaging.isHostInvocation(["/Applications/Nidestream.app/Contents/MacOS/Nidestream",
+                                                  "/Users/x/Library/Application Support/Mozilla/NativeMessagingHosts/app.nidestream.host.json",
+                                                  "integration@nidestream.app"]))
+        #expect(!NativeMessaging.isHostInvocation(["/Applications/Nidestream.app/Contents/MacOS/Nidestream"]))
+        #expect(!NativeMessaging.isHostInvocation(["Nidestream", "--download", "https://example.com/chrome-extension.zip"]))
+    }
+
+    @Test func unpackedExtensionIDFollowsChromium() {
+        let id = NativeMessaging.unpackedExtensionID(path: "/Users/test/Library/Application Support/Nidestream/BrowserExtension")
+        #expect(id == "kboahcjheknjggmjjgdakfpjolbppgmf")
+        #expect(NativeMessaging.isExtensionID(id))
+        #expect(!NativeMessaging.isExtensionID("integration@nidestream.app"))
+    }
+
+    @Test func registersFirefoxEvenWithoutAMozillaFolder() {
+        // Firefox keeps its data in Firefox/ but reads hosts from Mozilla/, which it never creates.
+        let onlyFirefox = NativeMessaging.foldersToRegister { $0 == "Firefox" }.map(\.path)
+        #expect(onlyFirefox == ["Mozilla/NativeMessagingHosts"])
+        // Brave reads Chrome's folder, so that one is written even without Chrome.
+        let onlyBrave = NativeMessaging.foldersToRegister { $0 == "BraveSoftware/Brave-Browser" }.map(\.path)
+        #expect(onlyBrave == ["Google/Chrome/NativeMessagingHosts", "BraveSoftware/Brave-Browser/NativeMessagingHosts"])
+        #expect(NativeMessaging.foldersToRegister { _ in false }.isEmpty)
+    }
+
+    @Test func manifestsNameTheAppAndTheExtension() throws {
+        let chrome = try #require(try JSONSerialization.jsonObject(
+            with: NativeMessaging.chromeManifest(executable: "/Applications/Nidestream.app/Contents/MacOS/Nidestream",
+                                                 extensionIDs: ["kboahcjheknjggmjjgdakfpjolbppgmf"])) as? [String: Any])
+        #expect(chrome["name"] as? String == "app.nidestream.host")
+        #expect(chrome["type"] as? String == "stdio")
+        #expect(chrome["path"] as? String == "/Applications/Nidestream.app/Contents/MacOS/Nidestream")
+        #expect(chrome["allowed_origins"] as? [String] == ["chrome-extension://kboahcjheknjggmjjgdakfpjolbppgmf/"])
+        let firefox = try #require(try JSONSerialization.jsonObject(
+            with: NativeMessaging.firefoxManifest(executable: "/Applications/Nidestream.app/Contents/MacOS/Nidestream")) as? [String: Any])
+        #expect(firefox["allowed_extensions"] as? [String] == ["integration@nidestream.app"])
+        #expect(firefox["allowed_origins"] == nil)
+    }
+}
+
 @Suite struct DriveTests {
     @Test func namesADisconnectedDrive() throws {
         #expect(FileUtils.disconnectedVolume(for: URL(fileURLWithPath: "/Volumes/No Such Drive 7f3a/Downloads")) == "No Such Drive 7f3a")

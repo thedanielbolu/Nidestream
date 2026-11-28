@@ -170,8 +170,11 @@ enum WindowPresenter {
         NSApp.activate()
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
             window.makeKeyAndOrderFront(nil)
+        } else if let open = openMainWindowAction {
+            open()
         } else {
-            openMainWindowAction?()
+            // No window yet and no menu bar icon to open one from: opening the app again makes SwiftUI show it.
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 

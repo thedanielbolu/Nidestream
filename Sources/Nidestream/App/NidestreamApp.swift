@@ -6,24 +6,38 @@ import UserNotifications
 struct NidestreamApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    private var menuBarInserted: Binding<Bool> {
-        // SwiftUI writes this back during scene updates; writing an unchanged value would still
-        // notify observers and re-run this body, looping until the stack overflows.
-        Binding(get: { SettingsStore.shared.prefs.showMenuBarIcon },
-                set: { newValue in
-                    if SettingsStore.shared.prefs.showMenuBarIcon != newValue {
-                        SettingsStore.shared.prefs.showMenuBarIcon = newValue
-                    }
-                })
+    var body: some Scene {
+        AppScenes.all(main: AppScenes.mainWindow)
     }
+}
+
+/// The same app for macOS 15 and later, where the main window can be kept closed when a browser
+/// started the app to hand it a download. (Scenes can't be chosen with `if`, hence a second app.)
+@available(macOS 15.0, *)
+struct NidestreamAppWithQuietLaunch: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
+        let quiet = CommandLine.arguments.contains(NativeHost.backgroundArgument)
+        AppScenes.all(main: AppScenes.mainWindow
+            .defaultLaunchBehavior(quiet ? .suppressed : .automatic)
+            .restorationBehavior(quiet ? .disabled : .automatic))
+    }
+}
+
+@MainActor
+enum AppScenes {
+    static var mainWindow: some Scene {
         Window("Nidestream", id: "main") {
             MainView()
                 .frame(minWidth: 860, minHeight: 460)
         }
         .defaultSize(width: 1180, height: 680)
         .commands { AppCommands() }
+    }
+
+    @SceneBuilder static func all(main: some Scene) -> some Scene {
+        main
 
         Settings {
             SettingsView()
@@ -35,6 +49,17 @@ struct NidestreamApp: App {
             MenuBarLabel()
         }
         .menuBarExtraStyle(.window)
+    }
+
+    private static var menuBarInserted: Binding<Bool> {
+        // SwiftUI writes this back during scene updates; writing an unchanged value would still
+        // notify observers and re-run this body, looping until the stack overflows.
+        Binding(get: { SettingsStore.shared.prefs.showMenuBarIcon },
+                set: { newValue in
+                    if SettingsStore.shared.prefs.showMenuBarIcon != newValue {
+                        SettingsStore.shared.prefs.showMenuBarIcon = newValue
+                    }
+                })
     }
 }
 
@@ -48,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             Scheduler.shared.start()
             Notifier.setUp(delegate: self)
             ExtensionInstaller.sync()
+            NativeHost.register()
+            // A browser started the app to hand it a download: no setup assistant (and, on macOS 15
+            // and later, no main window; see NidestreamAppWithQuietLaunch).
+            if CommandLine.arguments.contains(NativeHost.backgroundArgument) { return }
             // Like IDM's installer, make sure the browser hookup isn't missed: until some browser
             // has connected, offer the setup assistant once per launch.
             if !ExtensionStatus.shared.isConnected {

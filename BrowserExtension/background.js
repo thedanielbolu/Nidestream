@@ -2,6 +2,8 @@
 // which listens on 127.0.0.1:51515. Runs as a service worker (Chromium) or event page (Firefox).
 
 const APP = "http://127.0.0.1:51515";
+// Registered by the app every time it runs; lets the extension start it when it's closed.
+const HOST = "app.nidestream.host";
 const DEFAULT_EXTENSIONS = ["zip", "rar", "7z", "dmg", "pkg", "iso", "exe", "msi", "mp4", "mkv", "mov", "mp3", "pdf"];
 const MEDIA_URL = /\.(mp4|m4v|webm|mkv|mov|flv|m3u8|mp3|m4a|aac|ogg|oga|opus|wav|flac)(\?|#|$)/i;
 const SEGMENT_URL = /\.(ts|m4s|m4f|cmfv|cmfa)(\?|#|$)/i;
@@ -14,6 +16,10 @@ let captureEnabled = true;
 const bypass = new Set();
 
 chrome.storage.local.get({ captureEnabled: true }).then((stored) => { captureEnabled = stored.captureEnabled; });
+// The app's file-type settings from last time, so downloads can be judged while it's closed.
+const configLoaded = chrome.storage.local.get({ appConfig: null }).then((stored) => {
+  if (stored.appConfig) config = { ...config, ...stored.appConfig };
+}).catch(() => {});
 
 // ---------------------------------------------------------------------------
 // Talking to the app
@@ -34,15 +40,42 @@ async function call(path, body) {
 }
 
 async function refresh(force = false) {
+  await configLoaded;
   if (!force && Date.now() - lastCheck < 5000) return online;
   lastCheck = Date.now();
   try {
-    config = { ...config, ...(await call("/config")) };
+    const fresh = { ...config, ...(await call("/config")) };
+    if (JSON.stringify(fresh) !== JSON.stringify(config)) chrome.storage.local.set({ appConfig: fresh }).catch(() => {});
+    config = fresh;
     online = true;
   } catch {
     online = false;
   }
   return online;
+}
+
+// Starts Nidestream through its native messaging host when it isn't running (like IDM, downloads
+// are taken over even when the app is closed). One start at a time; after a failure, such as the
+// app never having been opened since it was installed, wait a little before trying again.
+let starting = null;
+let startFailedAt = 0;
+
+function wake(force = false) {
+  if (!force && Date.now() - startFailedAt < 15000) return Promise.resolve(false);
+  starting ||= (async () => {
+    try {
+      const reply = await chrome.runtime.sendNativeMessage(HOST, { type: "launch" });
+      if (reply?.ok && (await refresh(true))) return true;
+    } catch {}
+    startFailedAt = Date.now();
+    return false;
+  })().finally(() => { starting = null; });
+  return starting;
+}
+
+// True once the app answers, starting it first if it isn't running.
+async function ensureApp() {
+  return (await refresh(true)) || wake();
 }
 
 async function cookieHeader(url) {
@@ -65,7 +98,7 @@ async function cookiesByHost(urls) {
 }
 
 async function sendDownload({ url, referrer, fileName, fileSize, mime, pageTitle, kind }) {
-  if (!(await refresh(true))) throw new Error("offline");
+  if (!(await ensureApp())) throw new Error("offline");
   return call("/add", {
     url,
     referrer: referrer || null,
@@ -80,7 +113,7 @@ async function sendDownload({ url, referrer, fileName, fileSize, mime, pageTitle
 }
 
 async function sendLinks(links, tab, source) {
-  if (!(await refresh(true))) throw new Error("offline");
+  if (!(await ensureApp())) throw new Error("offline");
   return call("/links", {
     links,
     referrer: tab?.url || null,
@@ -97,7 +130,7 @@ function toast(tabId, text) {
 }
 
 function explain(error) {
-  if (String(error?.message || error) === "offline") return "Nidestream isn't running. Open the app and try again.";
+  if (String(error?.message || error) === "offline") return "Couldn't start Nidestream. Open it once from your Applications folder, then try again.";
   if (String(error?.message || error) === "no-media") return "No downloadable stream found yet. Play the video for a moment, then try again.";
   return "Couldn't send this to Nidestream.";
 }
@@ -130,6 +163,13 @@ const undecided = new Map();
 
 async function takeOver(item) {
   const url = item.finalUrl || item.url;
+  // Nidestream may be closed: start it first. If it can't be started, the browser carries on. (The
+  // browser's download isn't paused meanwhile: Firefox cancels a download it can't resume.)
+  if (!(await ensureApp())) return;
+  // If it finished or was cancelled in the browser while Nidestream started, leave it as it is,
+  // so a small file isn't fetched a second time. (A paused download is "interrupted" in Firefox.)
+  const [current] = await chrome.downloads.search({ id: item.id }).catch(() => []);
+  if (!current || !(current.state === "in_progress" || current.paused)) return;
   try { await chrome.downloads.cancel(item.id); } catch {}
   try { await chrome.downloads.erase({ id: item.id }); } catch {}
   try {
@@ -151,8 +191,9 @@ async function takeOver(item) {
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (bypass.has(url)) { bypass.delete(url); return; }
-  // Load the app's file-type list before deciding (the worker may have just started).
-  if (!(await refresh())) return;
+  // Load the app's file-type list before deciding (the worker may have just started). If the app
+  // isn't running, the list it sent last time decides, and takeOver starts the app.
+  await refresh();
   if (shouldCapture(item)) return takeOver(item);
   if (!item.filename && /^https?:/i.test(url)) {
     undecided.set(item.id, item);
@@ -165,7 +206,7 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   if (!item || !delta.filename?.current) return;
   undecided.delete(delta.id);
   item.filename = delta.filename.current;
-  if (shouldCapture(item) && (await refresh(true))) await takeOver(item);
+  if (shouldCapture(item)) await takeOver(item);
 });
 
 // Tell the app which browser this is, so it can show that the extension is connected.
@@ -367,6 +408,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     switch (message.type) {
       case "status":
         return { online: await refresh(true), captureEnabled };
+      case "start":
+        return { online: (await refresh(true)) || (await wake(true)) };
       case "setCapture":
         captureEnabled = !!message.value;
         await chrome.storage.local.set({ captureEnabled });

@@ -8,6 +8,7 @@ extension Color {
 }
 
 struct MenuBarLabel: View {
+    @Environment(\.openWindow) private var openWindow
     private var manager: DownloadManager { .shared }
 
     var body: some View {
@@ -15,6 +16,14 @@ struct MenuBarLabel: View {
         HStack(spacing: 3) {
             Image(systemName: manager.runningCount > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
             if manager.runningCount > 0, !speed.isEmpty { Text(speed).monospacedDigit() }
+        }
+        .onAppear {
+            // The icon exists from launch, unlike the main window when a browser started the app,
+            // so this is how "Open Nidestream" can open that window.
+            if WindowPresenter.openMainWindowAction == nil {
+                let open = openWindow
+                WindowPresenter.openMainWindowAction = { open(id: "main") }
+            }
         }
     }
 }

@@ -170,6 +170,8 @@ enum BridgeRouter {
         }
         let origin = request.headers["origin"]
         if let origin, !isExtensionOrigin(origin) { return HTTPResponse(status: 403) }
+        // So this browser may start the app later, when it isn't running.
+        if let origin { NativeHost.remember(origin: origin) }
         let cors = origin.map { ["Access-Control-Allow-Origin": $0, "Vary": "Origin"] } ?? [:]
 
         if request.method == "OPTIONS" {

@@ -2,6 +2,7 @@ const statusLine = document.getElementById("status");
 const capture = document.getElementById("capture");
 const list = document.getElementById("media");
 const empty = document.getElementById("empty");
+const startButton = document.getElementById("start");
 
 function send(message) {
   return new Promise((resolve) => chrome.runtime.sendMessage(message, (response) => resolve(response || {})));
@@ -61,8 +62,9 @@ const AFTER_SEND = { added: "Sent", existing: "Already downloading", resumed: "R
 async function render() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const status = await send({ type: "status" });
-  statusLine.textContent = status.online ? "Connected to the app" : "Nidestream isn't running";
+  statusLine.textContent = status.online ? "Connected to the app" : "Nidestream isn't running. It starts by itself when you download a file.";
   statusLine.className = status.online ? "ok" : "bad";
+  startButton.hidden = status.online;
   capture.checked = !!status.captureEnabled;
 
   const { items = [] } = tab ? await send({ type: "listMedia", tabId: tab.id }) : {};
@@ -133,4 +135,13 @@ async function render() {
 }
 
 capture.addEventListener("change", () => send({ type: "setCapture", value: capture.checked }));
+startButton.addEventListener("click", async () => {
+  startButton.disabled = true;
+  startButton.textContent = "Starting…";
+  const { online } = await send({ type: "start" });
+  startButton.disabled = false;
+  startButton.textContent = "Start Nidestream";
+  if (online) render();
+  else statusLine.textContent = "Couldn't start Nidestream. Open it once from your Applications folder, then try again.";
+});
 render();

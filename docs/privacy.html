@@ -46,6 +46,9 @@
     <p>To show videos you can download, the extension notes the address, type and size of video and audio files that
       pages load, for the tab you're on. It never reads their contents. This list is kept in the browser's temporary
       storage and cleared when you leave the page.</p>
+    <p>If the Nidestream app isn't running when a download begins, the extension asks the browser to start it, using
+      the browser's native messaging feature and a small registration file the app writes for each browser on your Mac.
+      That request contains no data from the browser; the app's answer only says whether it started.</p>
     <p>The extension sends nothing to the developer or to any other server.</p>
 
     <h2>What the app stores</h2>
