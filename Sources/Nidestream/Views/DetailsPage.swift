@@ -224,7 +224,7 @@ private struct DownloadDetails: View {
                 .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
                 .disabled(checkingAddress)
         }
-        .padding(.top, 8).background { Mercury.page }
+        .padding(.top, 8).background { Mercury.page }.windowEdge()
     }
 
     private func saveAddress() {
@@ -263,7 +263,7 @@ private struct DownloadDetails: View {
             }
             .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
         }
-        .padding(.top, 8).background { Mercury.page }
+        .padding(.top, 8).background { Mercury.page }.windowEdge()
     }
 
     private func computeChecksum() {

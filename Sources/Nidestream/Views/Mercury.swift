@@ -906,8 +906,37 @@ extension View {
         mercuryChrome(bar: bar, actions: actions)
             .background { WindowPreparer() }
             .ignoresSafeArea()
+            .windowEdge()
             .modifier(NoTitleBar())
     }
+}
+
+/// A hairline around a window. Black on black, it can't be told from what's behind it without one.
+private struct WindowEdge: ViewModifier {
+    @State private var isFullScreen = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                Group {
+                    if #available(macOS 26, *) {
+                        ConcentricRectangle(corners: .concentric(minimum: 12), isUniform: true).stroke(Mercury.glassEdge, lineWidth: 2)
+                    } else {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mercury.glassEdge, lineWidth: 2)
+                    }
+                }
+                // The window cuts off the outer half of the line.
+                .opacity(isFullScreen ? 0 : 1)
+                .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            }
+            // Only the main window can go full screen.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in isFullScreen = true }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in isFullScreen = false }
+    }
+}
+
+extension View {
+    func windowEdge() -> some View { modifier(WindowEdge()) }
 }
 
 private struct WindowDragStrip: ViewModifier {

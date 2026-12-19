@@ -176,19 +176,31 @@ struct NoteRow: View {
 /// A dialog’s content on the page: cards, then its buttons as glass along the bottom.
 struct DialogPage<Content: View, Buttons: View>: View {
     var width: CGFloat?
+    /// For a dialog that can be taller than a small screen: the buttons stay in view and the rest scrolls.
+    var scrolls = false
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            content
+            if scrolls {
+                ScrollView { VStack(alignment: .leading, spacing: 20) { content } }.scrollBounceBehavior(.basedOnSize).scrollIndicatorsFlash(onAppear: true)
+            } else {
+                content
+            }
             HStack(spacing: 8) { buttons }.buttonStyle(GlassButtonStyle())
         }
         .padding(.horizontal, Mercury.margin).padding(.top, 12).padding(.bottom, Mercury.margin)
         .frame(width: width)
+        .frame(maxHeight: scrolls ? Self.tallest : nil)
         .foregroundStyle(Mercury.label)
         .background { Mercury.page.ignoresSafeArea() }
         .tint(Mercury.accent)
+    }
+
+    /// What fits on the smallest screen, less the title bar and a little air.
+    private static var tallest: CGFloat {
+        (NSScreen.screens.map(\.visibleFrame.height).min() ?? 800) - 60
     }
 }
 

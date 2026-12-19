@@ -247,7 +247,7 @@ enum WindowPresenter {
             bringForward(existing)
             return
         }
-        var style: NSWindow.StyleMask = [.titled, .closable]
+        var style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView]
         if resizable { style.formUnion([.resizable, .miniaturizable]) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400), styleMask: style, backing: .buffered, defer: false)
         window.title = title
@@ -256,9 +256,12 @@ enum WindowPresenter {
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         let close: () -> Void = { [weak window] in window?.close() }
-        let host = NSHostingController(rootView: content(close).tint(Mercury.accent))
+        let host = NSHostingController(rootView: content(close).windowEdge().tint(Mercury.accent))
         host.sizingOptions = [.preferredContentSize]
         window.contentViewController = host
+        // It has no size until it's laid out, and centring it before that puts it low and to the right.
+        host.view.layoutSubtreeIfNeeded()
+        window.setContentSize(host.view.fittingSize)
         window.center()
         windows[key] = window
         observers[key] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in

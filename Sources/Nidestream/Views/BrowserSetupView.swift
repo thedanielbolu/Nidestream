@@ -85,7 +85,7 @@ struct BrowserSetupView: View {
 
     var body: some View {
         let browsers = KnownBrowser.installed
-        DialogPage(width: 560) {
+        DialogPage(width: 560, scrolls: true) {
             CardSection(footer: notice ?? "Add the Nidestream extension once, and downloads you start in the browser come here by themselves.") {
                 if browsers.isEmpty { NoteRow(text: "No supported browser found in Applications.") }
                 ForEach(browsers) { browser in
