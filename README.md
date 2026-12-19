@@ -10,12 +10,12 @@ Built with Swift, SwiftUI and AppKit. No third-party dependencies.
 | --- | --- |
 | Download acceleration (dynamic file segmentation) | Up to 32 connections per file, each on its own TCP connection. When a connection finishes early it takes over half of the largest range still in progress. The number of connections adapts: it starts at 4 and adds more only while they make the download faster, so servers that cap each connection get the full speedup and servers that slow down under many connections don't. |
 | Resume broken downloads | Progress is saved every few seconds. Resumes after pauses, network errors, quitting or crashes, and uses `If-Range` to detect files that changed on the server. |
-| Refresh download address | When a link expires, click it again in the browser (or paste a new one): if the new link serves the same file (same name and size, resumable), Nidestream continues the existing download from where it stopped, even from a different server, instead of starting over. "Change Address" in the details panel does the same by hand. |
+| Refresh download address | When a link expires, click it again in the browser (or paste a new one): if the new link serves the same file (same name and size, resumable), Nidestream continues the existing download from where it stopped, even from a different server, instead of starting over. "Change Address" in a download's details does the same by hand. |
 | Error recovery | Per-connection retries with backoff. Detects servers that limit connections (403/429/503) and backs off to what they allow. Falls back to a single stream when ranges aren't supported. |
 | Browser integration | Extension for Chrome, Edge, Brave, Arc, Vivaldi, Opera and Firefox (tested in Chrome 155, Brave 156 and Firefox 158): takes over downloads of chosen file types (with cookies, referrer and user agent), adds "Download with Nidestream", "Download selected links" and "Download all links" menus. |
 | Video grabber | The extension detects video/audio files and HLS (`.m3u8`) streams as pages play them, shows them in its popup and puts a "Download video" button over large videos. HLS streams (including AES-128 encrypted ones) are downloaded segment by segment, with quality selection, and remuxed to MP4 with FFmpeg if it's installed. |
 | Queue and scheduler | "Download Later" puts files in the main queue. Start/stop the queue at set times on chosen days, limit how many files download at once, then quit, sleep or shut down when it's done. |
-| Speed limiter | Global limit (toolbar, menu bar, ⌥⌘L) plus optional per-file limits. |
+| Speed limiter | Global limit (Settings, menu bar, ⌥⌘L) plus optional per-file limits. |
 | Categories | Compressed, Documents, Music, Programs, Video and General, each with editable extensions and its own save folder. |
 | Clipboard monitoring | Copy a link to a downloadable file and Nidestream offers to download it. |
 | Batch download | `https://site/img*.jpg` with `*` from 1 to 100 (zero-padded) or a to z. |
@@ -49,13 +49,13 @@ which is fine for your own Mac. To distribute it, sign it with a Developer ID an
 ## Install the browser extension
 
 Nidestream opens **Connect Your Browsers** on launch until a browser has connected (also under
-**Settings → Browser → Set Up Browsers…**, or by clicking the status bar). It lists your installed
-browsers, shows which ones are connected, and opens each browser's extensions page for you.
+**Settings → Browsers → Connected**). It lists your installed browsers, shows which ones are
+connected, and opens each browser's extensions page for you.
 
-1. **Chrome, Edge, Brave, Vivaldi, Opera:** click **Open Extensions Page**, turn on **Developer mode**,
+1. **Chrome, Edge, Brave, Vivaldi, Opera:** click the arrow beside the browser, turn on **Developer mode**,
    then drag the **BrowserExtension** folder from the Finder window onto the page (or click
    **Load unpacked** and choose `~/Library/Application Support/Nidestream/BrowserExtension`).
-2. **Firefox:** click **Open Add-ons Page**, then **Load Temporary Add-on…** and choose `manifest.json`
+2. **Firefox:** click the arrow beside it, then **Load Temporary Add-on…** and choose `manifest.json`
    in that folder. Temporary add-ons are removed when Firefox quits. For a permanent install, sign the
    extension at addons.mozilla.org.
 
@@ -63,7 +63,7 @@ To publish the extension on the Chrome Web Store and Firefox Add-ons, see
 [docs/store/PUBLISHING.md](docs/store/PUBLISHING.md): `scripts/package-extensions.sh` builds the store
 packages and `scripts/make-store-images.sh` the store images.
 
-The extension takes over downloads whose file type is on the list (Settings → File Types), deciding by
+The extension takes over downloads whose file type is on the list (Settings → Take over these file types), deciding by
 the real file name the server sends, so links like `download?id=42` are caught too. IDM installs its
 extension from the Chrome Web Store; publishing this one there would make it a one-click install.
 
@@ -108,7 +108,7 @@ Sources/NidestreamCore/         Download engine (no UI)
 Sources/Nidestream/             The app
   App/                         App entry, download manager, settings, actions, command line
   Services/                    Browser bridge, clipboard monitor, scheduler, notifications, Keychain
-  Views/                       Main window, details panel, dialogs, settings, menu bar
+  Views/                       The window's pages, dialogs and menu bar panel, on the Mercury design system
 BrowserExtension/            Chromium/Firefox extension (Manifest V3)
 scripts/                     Build, test, icon and test-server scripts
 ```

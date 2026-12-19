@@ -11,17 +11,17 @@ struct NidestreamApp: App {
     }
 }
 
-/// The same app for macOS 15 and later, where the main window can be kept closed when a browser
-/// started the app to hand it a download. (Scenes can't be chosen with `if`, hence a second app.)
+/// The same app for macOS 15 and later, where SwiftUI can be told not to open the main window by
+/// itself: the app delegate opens it when the user opened the app, and not at login or when a
+/// browser started it. (Scenes can't be chosen with `if`, hence a second app.)
 @available(macOS 15.0, *)
 struct NidestreamAppWithQuietLaunch: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        let quiet = CommandLine.arguments.contains(NativeHost.backgroundArgument)
         AppScenes.all(main: AppScenes.mainWindow
-            .defaultLaunchBehavior(quiet ? .suppressed : .automatic)
-            .restorationBehavior(quiet ? .disabled : .automatic))
+            .defaultLaunchBehavior(.suppressed)
+            .restorationBehavior(.disabled))
     }
 }
 
@@ -39,27 +39,13 @@ enum AppScenes {
     @SceneBuilder static func all(main: some Scene) -> some Scene {
         main
 
-        Settings {
-            SettingsView()
-        }
-
-        MenuBarExtra(isInserted: menuBarInserted) {
+        // Always there: it's how a menu bar app is reached.
+        MenuBarExtra {
             MenuBarView()
         } label: {
             MenuBarLabel()
         }
         .menuBarExtraStyle(.window)
-    }
-
-    private static var menuBarInserted: Binding<Bool> {
-        // SwiftUI writes this back during scene updates; writing an unchanged value would still
-        // notify observers and re-run this body, looping until the stack overflows.
-        Binding(get: { SettingsStore.shared.prefs.showMenuBarIcon },
-                set: { newValue in
-                    if SettingsStore.shared.prefs.showMenuBarIcon != newValue {
-                        SettingsStore.shared.prefs.showMenuBarIcon = newValue
-                    }
-                })
     }
 }
 
@@ -74,9 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             Notifier.setUp(delegate: self)
             ExtensionInstaller.sync()
             NativeHost.register()
-            // A browser started the app to hand it a download: no setup assistant (and, on macOS 15
-            // and later, no main window; see NidestreamAppWithQuietLaunch).
-            if CommandLine.arguments.contains(NativeHost.backgroundArgument) { return }
+            BackgroundApp.start()
+            BackgroundApp.offerOpenAtLoginOnce()
+            // Opened at login, or by a browser to hand it a download: stay in the menu bar.
+            if CommandLine.arguments.contains(NativeHost.backgroundArgument) || BackgroundApp.launchedAtLogin { return }
+            // Opened by the user: show the main window (on macOS 15 and later SwiftUI leaves that to us).
+            DispatchQueue.main.async { MainActor.assumeIsolated { WindowPresenter.showMain() } }
             // Like IDM's installer, make sure the browser hookup isn't missed: until some browser
             // has connected, offer the setup assistant once per launch.
             if !ExtensionStatus.shared.isConnected {
@@ -106,6 +95,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Opening the app again while it runs (Finder, Spotlight, Launchpad) shows the main window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainActor.assumeIsolated { WindowPresenter.showMain() }
+        return false
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
@@ -147,6 +142,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
 struct AppCommands: Commands {
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { WindowPresenter.showSettings() }
+                .keyboardShortcut(",")
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Find…") {
+                WindowPresenter.showMain()
+                UIState.shared.find()
+            }
+            .keyboardShortcut("f")
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Download…") { WindowPresenter.showAdd() }
                 .keyboardShortcut("n")

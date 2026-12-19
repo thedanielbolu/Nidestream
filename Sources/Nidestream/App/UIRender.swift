@@ -2,9 +2,10 @@ import AppKit
 import NidestreamCore
 import SwiftUI
 
-/// `Nidestream --render-ui <folder>` draws the menu bar widget (with sample downloads, empty, and the
-/// Finished tab) and the Add Links dialog, in light and dark mode, into PNG files. Used for design
-/// review and screenshots; it doesn't touch the real download list or start any download.
+/// `Nidestream --render-ui <folder>` draws the window's pages, the menu bar panel, the pop-up and the
+/// dialogs, with sample downloads, into PNG files. Used for design review and screenshots; it doesn't
+/// touch the real download list or start any download. Floating controls are drawn frosted, as on
+/// macOS 15: Liquid Glass only exists in a window on screen.
 @MainActor
 enum UIRender {
     static func run(_ arguments: [String]) -> Int32 {
@@ -16,36 +17,63 @@ enum UIRender {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        Mercury.drawsFrosted = true
         BridgeStatus.shared.listening = true
+        func file(_ name: String) -> URL { folder.appendingPathComponent(name + ".png") }
 
-        for dark in [false, true] {
-            let mode = dark ? "dark" : "light"
-            DownloadManager.shared.showPreview(samples())
-            render(MenuBarView(tab: .downloads), dark: dark, to: folder.appendingPathComponent("widget-downloads-\(mode).png"))
-            render(MenuBarView(tab: .finished), dark: dark, to: folder.appendingPathComponent("widget-finished-\(mode).png"))
-            DownloadManager.shared.showPreview([])
-            render(MenuBarView(tab: .downloads), dark: dark, to: folder.appendingPathComponent("widget-empty-\(mode).png"))
-            render(ToastView(names: ["tfpdl-trnr2672wd.mkv"], size: 876_727_979, open: {}), dark: dark,
-                   to: folder.appendingPathComponent("toast-\(mode).png"))
-            render(AddLinksView(close: {}, initialText: "https://example.com/releases/app-2.4.dmg\nCheck these too: https://example.com/docs/manual.pdf and https://example.com/media/intro.mp4\n"),
-                   dark: dark, to: folder.appendingPathComponent("add-links-\(mode).png"))
+        let manager = DownloadManager.shared, ui = UIState.shared
+        let window = CGSize(width: 1180, height: 680)
+        manager.showPreview(samples())
+        render(MainView(), size: window, to: file("downloads"))
+        ui.go(to: .finished)
+        render(MainView(), size: window, to: file("finished"))
+        ui.go(to: .queue)
+        render(MainView(), size: window, to: file("queue"))
+        ui.go(to: .settings)
+        render(MainView(), size: window, to: file("settings"))
+        render(SettingsPage().tint(Mercury.accent), size: CGSize(width: 1180, height: 1700), to: file("settings-all"))
+        for (name, status) in [("details", DownloadStatus.downloading), ("details-failed", .failed), ("details-finished", .completed)] {
+            if let item = manager.items.first(where: { $0.record.status == status }) { ui.show(item) }
+            render(MainView(), size: window, to: file(name))
         }
+        ui.go(to: .downloads)
+        ui.selection = Set(manager.unfinishedItems.prefix(3).map(\.id))
+        render(MainView(), size: window, to: file("several"))
+        ui.selection = []
+        render(MainView(), size: CGSize(width: 860, height: 460), to: file("smallest"))
+        render(MenuBarView(page: .downloads), to: file("panel"))
+        render(MenuBarView(page: .finished), to: file("panel-finished"))
+        manager.showPreview([])
+        render(MainView(), size: window, to: file("empty"))
+        render(MenuBarView(page: .downloads), to: file("panel-empty"))
+
+        let toast = ToastModel()
+        toast.names = ["tfpdl-trnr2672wd.mkv"]
+        toast.size = 876_727_979
+        toast.visible = true
+        render(ToastView(model: toast, open: {}), to: file("toast"))
+        let links = "https://example.com/releases/app-2.4.dmg\nCheck these too: https://example.com/docs/manual.pdf and https://example.com/media/intro.mp4\n"
+        render(AddLinksView(close: {}, initialText: links), to: file("add-links"))
+        render(AddDownloadView(initial: NewDownload(url: URL(string: "https://example.com/releases/app-2.4.dmg")!, fileName: "app-2.4.dmg"), close: {}),
+               to: file("new-download"))
+        render(BatchDownloadView(close: {}), to: file("batch"))
+        render(GrabberView(close: {}), to: file("grabber"))
+        render(BrowserSetupView(close: {}), to: file("browser-setup"))
+        render(LinkPickerView(links: LinkParsing.webLinks(in: links).map { FoundLink(url: $0) }, context: LinkContext(title: "3 pasted links"), close: {}),
+               size: CGSize(width: 760, height: 480), to: file("link-picker"))
+        render(CountdownView(action: .sleep, close: {}), to: file("countdown"), wait: 0.2)
         print("Rendered to \(folder.path)")
         return 0
     }
 
-    private static func render<V: View>(_ view: V, dark: Bool, to url: URL) {
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: view
-            .background(Color(nsColor: .windowBackgroundColor))
-            .environment(\.colorScheme, dark ? .dark : .light))
-        host.appearance = appearance
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+    private static func render<V: View>(_ view: V, size: CGSize? = nil, to url: URL, wait: TimeInterval = 0.6) {
+        let host = NSHostingView(rootView: view.frame(width: size?.width, height: size?.height).background(Mercury.page).environment(\.colorScheme, .dark))
+        host.frame = NSRect(origin: .zero, size: size ?? host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = appearance
+        window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -53,22 +81,34 @@ enum UIRender {
     }
 
     private static func samples() -> [(record: DownloadRecord, speed: Double)] {
-        let folder = URL(fileURLWithPath: NSTemporaryDirectory())
+        let folder = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads")
         func record(_ name: String, _ status: DownloadStatus, total: Int64, done: Double, minutesAgo: Double = 0) -> DownloadRecord {
-            var record = DownloadRecord(url: URL(string: "https://example.com/\(name)")!, fileName: name, directory: folder)
+            var record = DownloadRecord(url: URL(string: "https://example.com/\(name.replacingOccurrences(of: " ", with: "-"))")!, fileName: name, directory: folder)
             record.status = status
             record.totalBytes = total
             record.receivedBytes = Int64(Double(total) * done)
+            record.resumable = true
             record.dateAdded = Date().addingTimeInterval(-minutesAgo * 60 - 60)
             if status == .completed { record.dateCompleted = Date().addingTimeInterval(-minutesAgo * 60) }
             record.startWhenPossible = status == .queued
+            if status == .downloading {
+                record.segments = SegmentPlanner.initialSegments(totalBytes: total, connections: 6, minSize: 1 << 20)
+                for index in record.segments.indices {
+                    let length = record.segments[index].length ?? 0
+                    record.segments[index].received = Int64(Double(length) * min(1, done * [1.3, 0.8, 1.1, 0.9, 1.2, 0.7][index % 6]))
+                }
+            }
             return record
         }
+        var failed = record("design-assets.zip", .failed, total: 860_000_000, done: 0.41)
+        failed.lastError = "The server responded with HTTP 403 (Forbidden). The link has probably expired."
         return [
             (record("ubuntu-24.04-desktop-arm64.iso", .downloading, total: 3_100_000_000, done: 0.62), 8_400_000),
             (record("Sunrise Timelapse 4K.mp4", .downloading, total: 412_000_000, done: 0.27), 2_100_000),
             (record("Xcode_16.4.xip", .queued, total: 3_400_000_000, done: 0), 0),
-            (record("design-assets.zip", .paused, total: 860_000_000, done: 0.41), 0),
+            (record("Field recordings.flac", .queued, total: 640_000_000, done: 0), 0),
+            (record("photo-library-backup.tar.gz", .paused, total: 2_300_000_000, done: 0.18), 0),
+            (failed, 0),
             (record("Quarterly report.pdf", .completed, total: 4_200_000, done: 1, minutesAgo: 3), 0),
             (record("Blender-4.2-macos-arm64.dmg", .completed, total: 382_000_000, done: 1, minutesAgo: 26), 0),
             (record("podcast-episode-112.mp3", .completed, total: 58_000_000, done: 1, minutesAgo: 95), 0),

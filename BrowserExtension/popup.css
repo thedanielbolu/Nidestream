@@ -1,71 +1,191 @@
+/* Mercury, dark only. Plain cards on a black page; only the button that floats is glass.
+   Token and class names are the design system's own, so the two can be compared line by line. */
 :root {
-  --bg: #ffffff;
-  --fg: #1d1d1f;
-  --muted: #6e6e73;
-  --line: #e5e5ea;
-  --row: #f5f5f7;
-  --accent: #1a7fd6;
-  --ok: #1f9d55;
-  --bad: #d93025;
-}
+  color-scheme: dark;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1e1e20;
-    --fg: #f5f5f7;
-    --muted: #a1a1a6;
-    --line: #3a3a3c;
-    --row: #2a2a2d;
-    --accent: #5bb8f5;
-    --ok: #34c77b;
-    --bad: #ff6b5e;
-  }
+  /* The one colour Nidestream brings, from the water in its icon. */
+  --accent: #6ebeff;
+
+  --page: #010002;
+  --card: #1e1c1f;
+  --row-pressed: rgba(255, 255, 255, 0.08);
+  --separator: rgba(255, 255, 255, 0.08);
+  --separator-strong: rgba(255, 255, 255, 0.4);
+  --card-edge-strong: rgba(255, 255, 255, 0.5);
+  --label: #ffffff;
+  --caption: #8e8e93;
+  --danger: #ff4245;
+  --done: #30d158;
+  --on-badge: #ffffff;
+  --switch-off: #333134;
+  --switch-knob: #e1e0e1;
+  --tile-neutral: #454347;
+  --glass: #1d1c1e;
+  --glass-fill: rgba(33, 31, 34, 0.86);
+  --shadow-glass:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.1), inset 0 -0.5px 0 rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 -1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 3px 4px -1px rgba(255, 255, 255, 0.04), inset 0 -3px 4px -1px rgba(255, 255, 255, 0.04);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+
+  --space-line: 2px;
+  --space-heading: 7px;
+  --space-row-y: 9px;
+  --space-gap: 12px;
+  --space-row-x: 16px;
+  --space-page: 18px;
+  --space-section: 26px;
+
+  --radius-tile: 7px;
+  --radius-card: 24px;
+  --radius-pill: 999px;
+
+  --size-control: 36px;
+  --size-row: 48px;
+  --size-bottom: 84px; /* 92px under Mercury's taller bar */
+  --size-item: 36px;   /* as tall as the two lines beside it, and wide enough for "AUDIO" */
+
+  --duration-structure: 440ms;
+  --duration-settle: 335ms;
+  --duration-tick: 250ms;
+  --duration-hover: 210ms;
+  --duration-page: 160ms;
+  --duration-stagger: 35ms;
+  --ease-smooth: cubic-bezier(0.23, 0.16, 0.16, 0.97);
+  --ease-page: cubic-bezier(0, 0, 0.58, 1);
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* The popup is as tall as its content until the browser's 600px limit; then the page scrolls. */
+html {
+  background: var(--page);
+  scrollbar-width: none;
+  scroll-padding: var(--space-page) 0 var(--size-bottom);
+}
 
 body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-section);
   width: 360px;
   margin: 0;
-  padding: 14px;
-  font: 13px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-  color: var(--fg);
-  background: var(--bg);
+  padding: 22px var(--space-page) var(--size-bottom);
+  font: 400 13px/16px var(--font-sans);
+  color: var(--label);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-header > div { flex: 1; }
-header img { width: 36px; height: 36px; }
-h1 { margin: 0; font-size: 15px; }
-h2 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-p { margin: 2px 0 0; }
-.muted { color: var(--muted); }
-.ok { color: var(--ok); }
-.bad { color: var(--bad); }
+button { margin: 0; padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, p, ul { margin: 0; padding: 0; }
 
-.toggle { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--row); }
+/* Text styles */
+.row-title { font-size: 16px; line-height: 18px; font-weight: 500; }
+.detail { color: var(--caption); font-variant-numeric: tabular-nums; }
+.m-icon { display: block; flex: none; fill: currentColor; }
 
-ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
-li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-bottom: 1px solid var(--line); }
-li:last-child { border-bottom: none; }
-li .info { flex: 1; min-width: 0; }
-li .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-li .meta { font-size: 11px; color: var(--muted); }
+/* Header: Mercury's large header, compact */
+header { display: grid; justify-items: center; text-align: center; }
+header img { display: block; width: 56px; height: 56px; }
+h1 { margin-top: 10px; font-size: 20px; line-height: 24px; font-weight: 700; }
+#status { margin-top: var(--space-line); font-size: 15px; line-height: 18px; color: var(--caption); font-variant-numeric: tabular-nums; text-wrap: balance; }
+#status.ok::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: var(--radius-pill); background: var(--done); vertical-align: 1.5px; }
+#status.bad { color: var(--danger); }
 
-.tag { font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: var(--accent); color: #fff; }
+/* Cards and rows */
+h2 { margin-bottom: var(--space-heading); padding: 0 var(--space-row-x); font-size: 13px; line-height: 16px; font-weight: 500; text-transform: uppercase; color: var(--caption); }
+.m-card { background: var(--card); border-radius: var(--radius-card); overflow: hidden; }
+.m-card:has(> #start[hidden]) { display: none; }
+.m-row { position: relative; display: flex; align-items: center; gap: var(--space-gap); width: 100%; min-height: var(--size-row); padding: var(--space-row-y) var(--space-row-x); text-align: left; }
+.m-row + .m-row::before { content: ""; position: absolute; top: -0.5px; left: var(--m-lead, var(--space-row-x)); right: var(--space-row-x); height: 1px; background: var(--separator); }
+.m-row-accent { color: var(--accent); }
+.m-row-accent:disabled { color: var(--caption); }
+:is(button, label).m-row:active:not(:disabled) { background: var(--row-pressed); }
+.m-row:focus-visible,
+.m-row:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -5px; border-radius: var(--radius-card); }
+.m-row:has(:focus-visible) :focus-visible { outline: none; }
 
-button {
-  font: inherit;
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--row);
-  color: var(--fg);
-  cursor: pointer;
+label.m-row { cursor: pointer; }
+label.m-row .row-title { text-wrap: balance; }
+#empty { color: var(--caption); text-wrap: pretty; }
+
+/* Switch: a real checkbox. It only slides once it shows the saved setting (see popup.js). */
+.m-switch { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 54px; height: 24px; margin: 0 0 0 auto; border-radius: var(--radius-pill); background: var(--switch-off); cursor: inherit; }
+.m-switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 32px; height: 20px; border-radius: var(--radius-pill); background: var(--switch-knob); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+.m-switch:checked { background: var(--done); }
+.m-switch:checked::before { transform: translateX(18px); background: #fff; }
+.m-switch.ready { transition: background var(--duration-hover) var(--ease-smooth); }
+.m-switch.ready::before { transition: transform var(--duration-settle) var(--ease-smooth), background var(--duration-hover) var(--ease-smooth); }
+
+/* Media list */
+#media { list-style: none; }
+.m-item { --m-lead: calc(var(--space-row-x) + var(--size-item) + var(--space-gap)); animation: m-arrive var(--duration-structure) var(--ease-smooth) backwards; animation-delay: calc(min(var(--m-order, 0), 7) * var(--duration-stagger)); }
+.m-item-icon { position: relative; flex: none; width: var(--size-item); height: var(--size-item); }
+.tag { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--radius-tile); font-size: 9px; line-height: 1; font-weight: 700; color: var(--on-badge); background: linear-gradient(color-mix(in srgb, var(--tile-neutral) 92%, white), var(--tile-neutral)); }
+.m-item-text { display: grid; gap: var(--space-line); flex: 1; min-width: 0; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.m-mark { position: absolute; right: -4px; bottom: -3px; display: none; place-items: center; width: 14px; height: 14px; border-radius: var(--radius-pill); color: var(--on-badge); animation: m-pop var(--duration-settle) var(--ease-smooth); }
+.m-mark path { display: none; }
+.m-mark .m-icon { fill: none; }
+[data-mark="done"] .m-mark { display: grid; background: var(--done); }
+[data-mark="failed"] .m-mark { display: grid; background: var(--danger); }
+[data-mark="done"] .done,
+[data-mark="failed"] .failed { display: inline; }
+
+/* The end of a row: something to press in the accent, or what is happening in --caption. */
+.m-item button { position: relative; display: flex; align-items: center; gap: 6px; flex: none; color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-item button::after { content: ""; position: absolute; inset: -10px -8px; }
+.m-item button.action { font-weight: 600; color: var(--accent); transition: opacity var(--duration-hover) var(--ease-smooth); }
+.m-item button.action:active { opacity: 0.5; }
+.m-item button.action:disabled { color: var(--caption); opacity: 1; }
+.m-item button.bad { color: var(--danger); }
+
+.m-ring { display: none; flex: none; width: 16px; height: 16px; transform: rotate(-90deg); fill: none; stroke: var(--caption); stroke-width: 2.5; }
+.progress .m-ring { display: block; }
+.progress .text { min-width: 28px; text-align: right; } /* "5%" and "82%" keep the ring in one place */
+.m-ring circle:first-child { opacity: 0.3; }
+.m-ring circle:last-child { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1px - var(--progress, 0) * 1px); transition: stroke-dashoffset var(--duration-tick) var(--ease-smooth); }
+
+/* What scrolls out at the top fades too; at rest this lies over the empty edge of the page. */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; z-index: 1; height: 22px; background: linear-gradient(var(--page), transparent); pointer-events: none; }
+
+/* The floating button, over the fade at the end of the page */
+footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; justify-content: center; align-items: flex-end; height: 84px; padding-bottom: var(--space-row-x); background: linear-gradient(transparent, color-mix(in srgb, var(--page) 85%, transparent)); pointer-events: none; }
+.m-button { display: inline-flex; align-items: center; justify-content: center; flex: none; height: var(--size-control); padding: 0 14px; font-weight: 600; white-space: nowrap; color: var(--label); pointer-events: auto; transition: transform var(--duration-hover) var(--ease-smooth); }
+.m-button:active:not(:disabled) { transform: scale(1.06); }
+.m-button:disabled { color: var(--caption); }
+.m-glass { background: var(--glass-fill); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); box-shadow: var(--shadow-glass); border-radius: var(--radius-pill); }
+
+/* New wording fades in. */
+.swap { animation: m-fade var(--duration-page) var(--ease-page); }
+
+@keyframes m-arrive { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes m-pop { from { opacity: 0; transform: scale(0.5); } }
+@keyframes m-fade { from { opacity: 0; } }
+
+@media (prefers-reduced-transparency: reduce) {
+  .m-glass { background: var(--glass); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.state, button.state:hover { background: none; border-color: transparent; color: var(--muted); cursor: default; padding: 5px 2px; white-space: nowrap; }
-button.state.ok { color: var(--ok); }
-footer { margin-top: 12px; }
-footer button { width: 100%; }
+
+@media (prefers-contrast: more) {
+  .m-card,
+  .m-glass,
+  .m-switch { box-shadow: inset 0 0 0 1px var(--card-edge-strong); }
+  .m-row + .m-row::before { background: var(--separator-strong); }
+}
+
+/* Nothing travels or changes size; states still fade. */
+@media (prefers-reduced-motion: reduce) {
+  .m-mark { animation: none; }
+  .m-item { animation-name: m-fade; animation-delay: 0s; }
+  .m-button:active:not(:disabled) { transform: none; }
+  .m-switch.ready::before { transition: background var(--duration-hover) var(--ease-smooth); }
+  .m-ring circle:last-child { transition: none; }
+}

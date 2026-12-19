@@ -22,6 +22,9 @@
 	<string>1.0.6</string>
 	<key>CFBundleVersion</key>
 	<string>7</string>
+	<!-- A menu bar app: the Dock icon appears only while a window is open (see BackgroundApp). -->
+	<key>LSUIElement</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

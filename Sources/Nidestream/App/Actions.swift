@@ -4,44 +4,66 @@ import NidestreamCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum SidebarFilter: Hashable {
-    case all, unfinished, finished, queue
-    case category(String)
+enum AppPage: Hashable { case downloads, finished, queue, settings }
 
-    @MainActor func matches(_ item: DownloadItem) -> Bool {
-        switch self {
-        case .all: return true
-        case .unfinished: return item.record.status != .completed
-        case .finished: return item.record.status == .completed
-        case .queue: return item.record.status == .queued || (item.record.status.isRunning && !item.record.startWhenPossible)
-        case .category(let id): return item.record.category == id
-        }
-    }
+enum FinishedOrder: String, CaseIterable, Identifiable {
+    case newest = "Newest First", name = "Name", size = "Largest First"
 
-    @MainActor var title: String {
-        switch self {
-        case .all: return "All Downloads"
-        case .unfinished: return "Unfinished"
-        case .finished: return "Finished"
-        case .queue: return "Queue"
-        case .category(let id): return SettingsStore.shared.prefs.categories.first { $0.id == id }?.name ?? "Category"
-        }
-    }
+    var id: String { rawValue }
 }
 
 @MainActor @Observable
 final class UIState {
     static let shared = UIState()
-    var filter: SidebarFilter? = .all
+    private(set) var page = AppPage.downloads
+    /// The rows that are picked: their details show beside the list, and the Downloads menu acts on them.
     var selection = Set<UUID>()
     var search = ""
-    var showInspector = true
+    var category: String?
+    var order = FinishedOrder.newest
+    /// Counts ⌘F presses, so the search field can take the focus.
+    private(set) var searchRequests = 0
 
     var selectedItems: [DownloadItem] { DownloadManager.shared.items.filter { selection.contains($0.id) } }
-    var primarySelection: DownloadItem? { selection.count == 1 ? selectedItems.first : nil }
+    var isFiltering: Bool { category != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    func go(to page: AppPage) {
+        guard page != self.page else { return }
+        self.page = page
+        selection = []
+    }
+
+    /// Goes to the page a download is on and picks it, even if a search was hiding it.
+    func show(_ item: DownloadItem) {
+        go(to: item.record.status == .completed ? .finished : .downloads)
+        search = ""
+        category = nil
+        selection = [item.id]
+    }
+
+    func find() {
+        if page == .queue || page == .settings || (page == .downloads && DownloadManager.shared.unfinishedItems.isEmpty) { go(to: .finished) }
+        searchRequests += 1
+    }
+
+    /// The items a page shows after the search, the category and the order.
+    func filtered(_ items: [DownloadItem], sorted: Bool) -> [DownloadItem] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        let found = !isFiltering ? items : items.filter { item in
+            guard category == nil || item.record.category == category else { return false }
+            return query.isEmpty || item.record.fileName.localizedCaseInsensitiveContains(query)
+                || item.record.url.absoluteString.localizedCaseInsensitiveContains(query)
+        }
+        guard sorted else { return found }
+        switch order {
+        case .newest: return found
+        case .name: return found.sorted { $0.record.fileName.localizedStandardCompare($1.record.fileName) == .orderedAscending }
+        case .size: return found.sorted { $0.record.totalBytes > $1.record.totalBytes }
+        }
+    }
 }
 
-/// Shared by the toolbar, context menus, menu bar and keyboard shortcuts.
+/// Shared by the pages, context menus, menu bar and keyboard shortcuts.
 @MainActor
 enum Actions {
     private static var manager: DownloadManager { .shared }
@@ -53,9 +75,7 @@ enum Actions {
     static func open(_ ids: Set<UUID>) {
         let targets = items(ids)
         let finished = targets.filter { $0.record.status == .completed }
-        if finished.isEmpty {
-            UIState.shared.showInspector = true
-        }
+        if finished.isEmpty, let first = targets.first { UIState.shared.show(first) }
         for item in finished { NSWorkspace.shared.open(item.record.fileURL) }
     }
 
@@ -80,7 +100,8 @@ enum Actions {
         guard !targets.isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = targets.count == 1 ? "Remove “\(targets[0].record.fileName)”?" : "Remove \(targets.count) downloads?"
-        alert.informativeText = "Unfinished downloads lose their partial data."
+        alert.informativeText = targets.allSatisfy { $0.record.status == .completed }
+            ? "They leave this list. The files stay on your Mac." : "Unfinished downloads lose their partial data."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         if targets.contains(where: { $0.record.status == .completed }) {
@@ -166,15 +187,17 @@ enum WindowPresenter {
     private static var observers: [String: NSObjectProtocol] = [:]
     private static var floatObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
 
-    static func showMain() {
+    static func showMain(page: AppPage? = nil) {
+        if let page { UIState.shared.go(to: page) }
+        BackgroundApp.prepareToShowWindow()
         NSApp.activate()
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
             window.makeKeyAndOrderFront(nil)
         } else if let open = openMainWindowAction {
             open()
         } else {
-            // No window yet and no menu bar icon to open one from: opening the app again makes SwiftUI show it.
-            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
+            // Right after launch the menu bar icon, which provides the opener, may not be up yet.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { openMainWindowAction?() } }
         }
     }
 
@@ -199,9 +222,8 @@ enum WindowPresenter {
         present(key: "grabber", title: "Site Grabber", resizable: true) { close in GrabberView(close: close) }
     }
 
-    static func showScheduler() {
-        present(key: "scheduler", title: "Queue & Scheduler", resizable: true) { _ in QueueSchedulerView() }
-    }
+    static func showScheduler() { showMain(page: .queue) }
+    static func showSettings() { showMain(page: .settings) }
 
     static func showLinkPicker(_ links: [FoundLink], context: LinkContext) {
         let title = context.isMedia ? "Media Found" : "Select Links"
@@ -229,10 +251,12 @@ enum WindowPresenter {
         if resizable { style.formUnion([.resizable, .miniaturizable]) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400), styleMask: style, backing: .buffered, defer: false)
         window.title = title
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = NSColor(Mercury.page)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         let close: () -> Void = { [weak window] in window?.close() }
-        let host = NSHostingController(rootView: content(close))
+        let host = NSHostingController(rootView: content(close).tint(Mercury.accent))
         host.sizingOptions = [.preferredContentSize]
         window.contentViewController = host
         window.center()
@@ -259,6 +283,7 @@ enum WindowPresenter {
                 }
             }
         }
+        BackgroundApp.prepareToShowWindow()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         NSApp.activate()

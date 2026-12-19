@@ -1,34 +1,72 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
+  <title>Nidestream</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header>
-    <img src="icons/icon48.png" alt="">
-    <div>
-      <h1>Nidestream</h1>
-      <p id="status" class="muted">Checking…</p>
-    </div>
-    <button id="start" class="primary" hidden>Start Nidestream</button>
+    <img src="icons/icon128.png" alt="">
+    <h1>Nidestream</h1>
+    <p id="status" role="status">Checking…</p>
   </header>
 
-  <label class="toggle">
-    <input type="checkbox" id="capture">
-    <span>Take over downloads from this browser</span>
-  </label>
+  <div class="m-card">
+    <button id="start" type="button" class="m-row m-row-accent" hidden>
+      <svg class="m-icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.1" fill="none" stroke="currentColor" stroke-width="1.7"/>
+        <path d="M10 8.6v6.8l5.6-3.4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+      </svg>
+      <span class="row-title">Start Nidestream</span>
+    </button>
+  </div>
+
+  <div class="m-card">
+    <label class="m-row">
+      <span class="row-title">Take over downloads from this browser</span>
+      <input type="checkbox" role="switch" id="capture" class="m-switch">
+    </label>
+  </div>
 
   <section>
     <h2>Media on this page</h2>
-    <ul id="media"></ul>
-    <p id="empty" class="muted">Nothing yet. Start playing a video and it will show up here.</p>
+    <div class="m-card">
+      <ul id="media"></ul>
+      <p id="empty" class="m-row">Nothing yet. Start playing a video and it will show up here.</p>
+    </div>
   </section>
 
   <footer>
-    <button id="allLinks">Download all links on this page…</button>
+    <button id="allLinks" type="button" class="m-button m-glass">Download all links on this page…</button>
   </footer>
+
+  <!-- One row of the media list. data-mark on the <li> shows the mark on the tile. -->
+  <template id="mediaRow">
+    <li class="m-row m-item">
+      <span class="m-item-icon">
+        <span class="tag"></span>
+        <span class="m-mark">
+          <svg class="m-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="done" d="M4.8 12.8l4.6 4.7L19.2 6.8" stroke-width="2.8"/>
+            <path class="failed" d="M12 5v8.2M12 18.4v.2" stroke-width="3.2"/>
+          </svg>
+        </span>
+      </span>
+      <span class="m-item-text">
+        <span class="row-title name"></span>
+        <span class="detail meta"></span>
+      </span>
+      <button type="button">
+        <svg class="m-ring" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6"/>
+          <circle cx="8" cy="8" r="6" pathLength="1"/>
+        </svg>
+        <span class="text">Download</span>
+      </button>
+    </li>
+  </template>
   <script src="popup.js"></script>
 </body>
 </html>

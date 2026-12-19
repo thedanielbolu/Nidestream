@@ -84,111 +84,73 @@ struct BrowserSetupView: View {
     private var status: ExtensionStatus { .shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "puzzlepiece.extension.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Connect Your Browsers").font(.title3.bold())
-                    Text("Add the Nidestream extension once and downloads you start in the browser come to Nidestream automatically, like IDM.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            VStack(spacing: 0) {
-                let browsers = KnownBrowser.installed
-                if browsers.isEmpty {
-                    Text("No supported browser found in Applications.").foregroundStyle(.secondary).padding(12)
-                }
-                ForEach(Array(browsers.enumerated()), id: \.element.id) { index, browser in
-                    if index > 0 { Divider() }
+        let browsers = KnownBrowser.installed
+        DialogPage(width: 560) {
+            CardSection(footer: notice ?? "Add the Nidestream extension once, and downloads you start in the browser come here by themselves.") {
+                if browsers.isEmpty { NoteRow(text: "No supported browser found in Applications.") }
+                ForEach(browsers) { browser in
                     row(browser)
+                    if browser.id != browsers.last?.id { RowSeparator(leading: 58) }
                 }
             }
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Chrome, Brave, Edge, Vivaldi, Opera").font(.callout.weight(.semibold))
-                step(1, "Click **Open Extensions Page** next to the browser.")
-                step(2, "Turn on **Developer mode** (top-right corner of that page).")
-                step(3, "Drag the **BrowserExtension** folder from the Finder window onto the page, or click **Load unpacked** and choose it.")
+            CardSection(title: "Chrome, Brave, Edge, Vivaldi, Opera") {
+                step(1, "Click the arrow beside the browser. Its extensions page opens.")
+                step(2, "Turn on **Developer mode** at the top right of that page.")
+                step(3, "Drag the **BrowserExtension** folder from Finder onto the page, or click **Load unpacked** and choose it.")
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Firefox").font(.callout.weight(.semibold))
-                step(1, "Click **Open Add-ons Page**, then **Load Temporary Add-on…**")
-                step(2, "Choose **manifest.json** inside the BrowserExtension folder. Firefox removes temporary add-ons when it quits.")
+            CardSection(footer: "Arc and other Chromium browsers work too: paste this in the address bar, then follow steps 2 and 3.") {
+                PlainRow(title: "Copy chrome://extensions") { copy("chrome://extensions") }
             }
-            if let notice {
-                Label(notice, systemImage: "doc.on.clipboard")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+            CardSection(title: "Firefox", footer: "Firefox removes temporary add-ons when it quits.") {
+                step(1, "Click the arrow beside Firefox, then **Load Temporary Add-on…**")
+                step(2, "Choose **manifest.json** in the BrowserExtension folder.")
             }
-            Text("Safari can't use this extension yet. In Safari, copy a download link and Nidestream offers to take it.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            HStack {
-                Button("Show Extension Folder") { revealFolder() }
-                Button("Copy Folder Path") {
-                    ExtensionInstaller.sync()
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(ExtensionInstaller.installedFolder.path, forType: .string)
-                    ClipboardMonitor.shared.ignoreChangeCount = NSPasteboard.general.changeCount
-                }
-                .help("In the Load unpacked window, press ⇧⌘G and paste")
-                Spacer()
-                Button("Done", action: close).keyboardShortcut(.defaultAction)
+            CardSection(title: "Safari", footer: "Safari can’t use the extension yet. Copy a download link and Nidestream offers to take it, or save this bookmark and click it on a file’s page.") {
+                PlainRow(title: "Copy the Safari Bookmark") { copy("javascript:location.href='nidestream://add?url='+encodeURIComponent(location.href)") }
             }
+        } buttons: {
+            Button("Show Folder") { revealFolder() }
+            Button("Copy Folder Path") {
+                ExtensionInstaller.sync()
+                copy(ExtensionInstaller.installedFolder.path)
+            }
+            .help("In the Load unpacked window, press ⇧⌘G and paste")
+            Spacer()
+            Button("Done", action: close).buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
         }
-        .padding(20)
-        .frame(width: 620)
     }
 
     private func row(_ browser: KnownBrowser) -> some View {
-        HStack(spacing: 10) {
-            if let url = browser.appURL {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 28, height: 28)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(browser.appName).font(.body.weight(.medium))
-                if let seen = status.lastSeen[browser.id] {
-                    Label("Connected · \(seen.formatted(.relative(presentation: .named)))", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                } else {
-                    Text("Not connected yet").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            Button(browser.isFirefox ? "Open Add-ons Page" : "Open Extensions Page") {
-                revealFolder()
-                if browser.openExtensionsPage() {
-                    notice = nil
-                } else {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(browser.extensionsPage, forType: .string)
-                    ClipboardMonitor.shared.ignoreChangeCount = NSPasteboard.general.changeCount
-                    notice = "Couldn't open it automatically. \(browser.extensionsPage) is copied: paste it into \(browser.appName)'s address bar."
-                }
-            }
+        let seen = status.lastSeen[browser.id]
+        return ItemRow(icon: browser.appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSImage(), title: browser.appName,
+                       detail: seen.map { "Connected · \($0.formatted(.relative(presentation: .named)))" } ?? "Not connected yet",
+                       status: seen == nil ? .waiting : .done,
+                       actionTitle: "Open Extensions Page", actionSymbol: "arrow.up.forward.circle.fill") { open(browser) }
+    }
+
+    private func open(_ browser: KnownBrowser) {
+        revealFolder()
+        if browser.openExtensionsPage() {
+            notice = nil
+        } else {
+            copy(browser.extensionsPage)
+            notice = "Couldn’t open it. \(browser.extensionsPage) is copied: paste it into \(browser.appName)’s address bar."
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        ClipboardMonitor.shared.ignoreChangeCount = NSPasteboard.general.changeCount
     }
 
     private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(number)")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 18, height: 18)
-                .background(Circle().fill(Color.accentColor))
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number)").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tint).frame(width: 16)
+            Text(text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, 9).padding(.horizontal, 16)
     }
 
     private func revealFolder() {

@@ -16,12 +16,9 @@ enum NativeHost {
     /// Writes the host manifest for every browser on this Mac, pointing at this copy of the app.
     /// Runs at every launch, so moving or updating the app keeps it current.
     static func register() {
-        let bundle = Bundle.main.bundleURL
-        guard bundle.pathExtension == "app",  // not from `swift run`
-              let executable = Bundle.main.executableURL?.resolvingSymlinksInPath().path,
-              // A copy opened from the disk image, or one macOS moved to a temporary place, soon disappears.
-              !bundle.path.contains("/AppTranslocation/"),
-              (try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly != true else { return }
+        // Not from `swift run`, a copy opened from the disk image or a translocated one.
+        guard Bundle.main.isAtStableLocation,
+              let executable = Bundle.main.executableURL?.resolvingSymlinksInPath().path else { return }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let chrome = NativeMessaging.chromeManifest(executable: executable, extensionIDs: Array(extensionIDs))
         let firefox = NativeMessaging.firefoxManifest(executable: executable)

@@ -70,68 +70,77 @@ struct LinkPickerView: View {
     private var selectedCount: Int { links.filter(\.selected).count }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        DialogPage {
             if !context.title.isEmpty {
-                Text(context.title).font(.headline).lineLimit(1)
+                Text(context.title).font(.system(size: 17, weight: .bold)).lineLimit(1).padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
             }
-            HStack {
-                TextField("Filter", text: $filter, prompt: Text("Filter by name or address"))
-                    .textFieldStyle(.roundedBorder)
-                if !context.isMedia {
-                    Toggle("Files only", isOn: $filesOnly)
-                }
-                Menu("Select") {
-                    Button("All Shown") { setSelection(true) }
-                    Button("None") { setSelection(false) }
-                    Divider()
-                    ForEach(SettingsStore.shared.prefs.categories.filter { !$0.extensions.isEmpty }) { category in
-                        Button(category.name) {
-                            let extensions = Set(category.extensions)
-                            for index in links.indices where extensions.contains(links[index].ext) { links[index].selected = true }
+            CardSection {
+                HStack(spacing: 14) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(Mercury.caption).accessibilityHidden(true)
+                    TextField("Filter", text: $filter, prompt: Text("Filter by name or address")).textFieldStyle(.plain).font(.system(size: 16))
+                    if !context.isMedia {
+                        Toggle("Files only", isOn: $filesOnly).toggleStyle(.switch).tint(.green)
+                    }
+                    Menu("Select") {
+                        Button("All Shown") { setSelection(true) }
+                        Button("None") { setSelection(false) }
+                        Divider()
+                        ForEach(SettingsStore.shared.prefs.categories.filter { !$0.extensions.isEmpty }) { category in
+                            Button(category.name) {
+                                let extensions = Set(category.extensions)
+                                for index in links.indices where extensions.contains(links[index].ext) { links[index].selected = true }
+                            }
                         }
                     }
+                    .menuStyle(.button).buttonStyle(.borderless).fixedSize()
                 }
-                .fixedSize()
+                .padding(.horizontal, 16).frame(minHeight: Mercury.rowHeight)
             }
-            Table(visible) {
-                TableColumn("") { link in
-                    Toggle("", isOn: binding(for: link.id)).labelsHidden()
-                }
-                .width(22)
-                TableColumn("Name") { link in
-                    HStack(spacing: 6) {
-                        FileIcon(fileName: link.isHLS ? "video.mp4" : link.fileName)
-                        Text(link.fileName).lineLimit(1).truncationMode(.middle)
-                    }
-                }
-                .width(min: 160, ideal: 240)
-                TableColumn("Type") { link in
-                    Text(link.isHLS ? "HLS stream" : (link.type ?? link.ext.uppercased())).foregroundStyle(.secondary)
-                }
-                .width(min: 60, ideal: 90)
-                TableColumn("Size") { link in
-                    Text(link.size.map(Fmt.bytes) ?? "").foregroundStyle(.secondary).monospacedDigit()
-                }
-                .width(min: 50, ideal: 70)
-                TableColumn("Text") { link in Text(link.text ?? "").foregroundStyle(.secondary).lineLimit(1) }
-                    .width(min: 80, ideal: 150)
-                TableColumn("Address") { link in
-                    Text(link.url.absoluteString).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }
-                .width(min: 160, ideal: 300)
-            }
-            HStack {
-                Text("\(selectedCount) of \(links.count) selected").foregroundStyle(.secondary)
-                Spacer()
-                Button(directory.map { "Save to \($0.lastPathComponent)" } ?? "Save to category folders") { chooseFolder() }
-                Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
-                Button("Add to Queue") { submit(start: false) }.disabled(selectedCount == 0)
-                Button("Download Now") { submit(start: true) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(selectedCount == 0)
-            }
+            CardSection { table }
+        } buttons: {
+            Text("\(selectedCount) of \(links.count) selected").font(.system(size: 13)).monospacedDigit().foregroundStyle(Mercury.caption)
+                .lineLimit(1).padding(.leading, 16)
+            Spacer()
+            Button(directory.map { "Save to \($0.lastPathComponent)" } ?? "Save to category folders") { chooseFolder() }
+            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+            Button("Add to Queue") { submit(start: false) }.disabled(selectedCount == 0)
+            Button("Download") { submit(start: true) }
+                .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
+                .disabled(selectedCount == 0)
         }
-        .padding(16)
+    }
+
+    private var table: some View {
+        Table(visible) {
+            TableColumn("") { link in
+                Toggle("", isOn: binding(for: link.id)).labelsHidden()
+            }
+            .width(22)
+            TableColumn("Name") { link in
+                HStack(spacing: 6) {
+                    FileIcon(fileName: link.isHLS ? "video.mp4" : link.fileName)
+                    Text(link.fileName).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .width(min: 160, ideal: 240)
+            TableColumn("Type") { link in
+                Text(link.isHLS ? "HLS stream" : (link.type ?? link.ext.uppercased())).foregroundStyle(.secondary)
+            }
+            .width(min: 60, ideal: 90)
+            TableColumn("Size") { link in
+                Text(link.size.map(Fmt.bytes) ?? "").foregroundStyle(.secondary).monospacedDigit()
+            }
+            .width(min: 50, ideal: 70)
+            TableColumn("Text") { link in Text(link.text ?? "").foregroundStyle(.secondary).lineLimit(1) }
+                .width(min: 80, ideal: 150)
+            TableColumn("Address") { link in
+                Text(link.url.absoluteString).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            .width(min: 160, ideal: 300)
+        }
+        .scrollContentBackground(.hidden)
+        .alternatingRowBackgrounds(.disabled)
+        .frame(minHeight: 220)
     }
 
     private func binding(for id: UUID) -> Binding<Bool> {
@@ -197,56 +206,50 @@ struct BatchDownloadView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Use * in the address where the number or letter goes, for example https://example.com/photos/img*.jpg")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Form {
-                TextField("Address", text: $template, prompt: Text("https://example.com/file*.zip"))
-                Picker("Replace * with", selection: $useLetters) {
+        DialogPage(width: 500) {
+            CardSection(footer: "Put * where the number or letter goes: https://example.com/photos/img*.jpg") {
+                FieldRow(title: "Address", prompt: "https://example.com/file*.zip", text: $template)
+                RowSeparator()
+                PickerRow(title: "Replace * with", selection: $useLetters) {
                     Text("Numbers").tag(false)
                     Text("Letters").tag(true)
                 }
-                .pickerStyle(.segmented)
+                RowSeparator()
                 if useLetters {
-                    TextField("From", text: $fromLetter)
-                    TextField("To", text: $toLetter)
+                    FieldRow(title: "From", text: $fromLetter)
+                    RowSeparator()
+                    FieldRow(title: "To", text: $toLetter)
                 } else {
-                    TextField("From", value: $fromNumber, format: .number)
-                    TextField("To", value: $toNumber, format: .number)
-                    Stepper(value: $width, in: 0...8) {
-                        LabeledContent("Digits", value: width == 0 ? "As needed" : "\(width) (e.g. \(String(repeating: "0", count: max(0, width - 1)))1)")
+                    NumberRow(title: "From", value: $fromNumber)
+                    RowSeparator()
+                    NumberRow(title: "To", value: $toNumber)
+                    RowSeparator()
+                    StepperRow(title: "Digits", shown: width == 0 ? "As needed" : "\(width), like \(String(repeating: "0", count: width - 1))1",
+                               value: $width, range: 0...8)
+                }
+            }
+            if let first = urls.first, template.contains("*") {
+                CardSection(title: "\(urls.count) files") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        InfoRow(title: "First", value: first)
+                        if urls.count > 1, let last = urls.last { InfoRow(title: "Last", value: last) }
                     }
+                    .padding(.vertical, 9)
                 }
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
-            if let first = urls.first {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(urls.count) files").font(.callout.weight(.semibold))
-                    Text("First: \(first)").lineLimit(1).truncationMode(.middle)
-                    if urls.count > 1, let last = urls.last { Text("Last: \(last)").lineLimit(1).truncationMode(.middle) }
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        } buttons: {
+            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Review Links…") {
+                WindowPresenter.showLinkPicker(urls.compactMap(URL.init(string:)).map { FoundLink(url: $0) },
+                                               context: LinkContext(title: "Batch download"))
+                close()
             }
-            HStack {
-                Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Review Links…") {
-                    WindowPresenter.showLinkPicker(urls.compactMap(URL.init(string:)).map { FoundLink(url: $0) },
-                                                   context: LinkContext(title: "Batch download"))
-                    close()
-                }
+            .disabled(urls.isEmpty || !template.contains("*"))
+            Button("Add to Queue") { add(start: false) }
+                .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
                 .disabled(urls.isEmpty || !template.contains("*"))
-                Button("Add to Queue") { add(start: false) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(urls.isEmpty || !template.contains("*"))
-            }
         }
-        .padding(20)
-        .frame(width: 540)
     }
 
     private func add(start: Bool) {
@@ -271,44 +274,39 @@ struct GrabberView: View {
     @State private var task: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Form {
-                TextField("Start page", text: $address, prompt: Text("https://example.com/downloads/"))
-                Stepper(value: $depth, in: 0...4) {
-                    LabeledContent("Follow links", value: depth == 0 ? "This page only" : "\(depth) level\(depth == 1 ? "" : "s") deep")
-                }
-                Toggle("Stay on the same site", isOn: $sameHost)
-                LabeledContent("File types") {
-                    VStack(alignment: .leading) {
-                        ForEach(SettingsStore.shared.prefs.categories.filter { !$0.extensions.isEmpty }) { category in
-                            Toggle(category.name, isOn: Binding(get: { selectedCategories.contains(category.id) },
-                                                                set: { on in
-                                                                    if on { selectedCategories.insert(category.id) } else { selectedCategories.remove(category.id) }
-                                                                }))
-                        }
-                        Toggle("Images", isOn: $includeImages)
-                    }
-                }
-                TextField("Other extensions", text: $extraExtensions, prompt: Text("e.g. srt, torrent"))
+        DialogPage(width: 500) {
+            CardSection(footer: "Nidestream reads the page, follows its links and lists the files it finds.") {
+                FieldRow(title: "Start page", prompt: "https://example.com/downloads/", text: $address)
+                RowSeparator()
+                StepperRow(title: "Follow links", shown: depth == 0 ? "This page only" : "\(depth) level\(depth == 1 ? "" : "s") deep", value: $depth, range: 0...4)
+                RowSeparator()
+                SwitchRow(title: "Stay on the same site", isOn: $sameHost)
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
-            HStack {
-                if scanning { ProgressView().controlSize(.small) }
-                Text(status).foregroundStyle(.secondary).font(.callout)
-                Spacer()
-                Button("Cancel", role: .cancel) {
-                    task?.cancel()
-                    close()
+            CardSection(title: "File types") {
+                ForEach(SettingsStore.shared.prefs.categories.filter { !$0.extensions.isEmpty }) { category in
+                    type(category.name, isOn: selectedCategories.contains(category.id)) { selectedCategories.formSymmetricDifference([category.id]) }
                 }
-                .keyboardShortcut(.cancelAction)
-                Button(scanning ? "Scanning…" : "Scan") { scan() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(scanning || URL(string: address)?.host == nil)
+                type("Images", isOn: includeImages) { includeImages.toggle() }
+                FieldRow(title: "Others", prompt: "srt, torrent", text: $extraExtensions)
             }
+        } buttons: {
+            if scanning { ProgressView().controlSize(.small) }
+            Text(status).font(.system(size: 13)).monospacedDigit().foregroundStyle(Mercury.caption)
+            Spacer()
+            Button("Cancel") {
+                task?.cancel()
+                close()
+            }
+            .keyboardShortcut(.cancelAction)
+            Button(scanning ? "Scanning…" : "Scan") { scan() }
+                .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
+                .disabled(scanning || URL(string: address)?.host == nil)
         }
-        .padding(20)
-        .frame(width: 540)
+    }
+
+    @ViewBuilder private func type(_ title: String, isOn: Bool, toggle: @escaping () -> Void) -> some View {
+        ChoiceRow(title: title, isSelected: isOn, select: toggle)
+        RowSeparator()
     }
 
     private var extensions: Set<String> {
@@ -351,21 +349,23 @@ struct CountdownView: View {
     @State private var remaining = 30
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 36)).foregroundStyle(.green)
-            Text("The download queue has finished").font(.headline)
-            Text("Nidestream will \(verb) in \(remaining) seconds.").foregroundStyle(.secondary)
-            HStack {
-                Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
-                Button("\(action.title) Now") {
-                    close()
-                    Scheduler.perform(action)
+        DialogPage(width: 400) {
+            CardSection {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("The queue has finished").font(.system(size: 16, weight: .medium))
+                    Text("Nidestream will \(verb) in \(remaining) seconds.").font(.system(size: 13)).monospacedDigit().foregroundStyle(Mercury.caption)
                 }
-                .keyboardShortcut(.defaultAction)
+                .padding(16)
             }
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+            Button(buttonTitle) {
+                close()
+                Scheduler.perform(action)
+            }
+            .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
         }
-        .padding(24)
-        .frame(width: 380)
         .task {
             while remaining > 0 {
                 try? await Task.sleep(for: .seconds(1))
@@ -374,6 +374,15 @@ struct CountdownView: View {
             }
             close()
             Scheduler.perform(action)
+        }
+    }
+
+    private var buttonTitle: String {
+        switch action {
+        case .nothing: return "Close"
+        case .quit: return "Quit Now"
+        case .sleep: return "Sleep Now"
+        case .shutDown: return "Shut Down Now"
         }
     }
 

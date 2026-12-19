@@ -66,105 +66,64 @@ struct AddDownloadView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            Form {
-                TextField("Address", text: $address, prompt: Text("https://example.com/file.zip"))
-                TextField("File name", text: Binding(get: { fileName }, set: { fileName = $0; nameEdited = true }))
-                Picker("Category", selection: Binding(get: { categoryID }, set: { newValue in
+        DialogPage(width: 520) {
+            DialogHeader(icon: IconCache.icon(for: fileName.isEmpty ? "file" : fileName), title: fileName.isEmpty ? "New Download" : fileName) { summary }
+            if let match {
+                CardSection {
+                    NoteRow(text: "You already have \(Int(match.progress * 100))% of “\(match.record.fileName)” (\(Fmt.bytes(match.record.receivedBytes)) of \(Fmt.bytes(match.record.totalBytes))). This link can carry on from there.")
+                }
+            } else if let url, let existing = DownloadManager.shared.existingDownload(for: url) {
+                CardSection { NoteRow(text: "This link is already in your list (\(existing.statusText.lowercased())).") }
+            }
+            CardSection {
+                FieldRow(title: "Address", prompt: "https://example.com/file.zip", text: $address)
+                RowSeparator()
+                FieldRow(title: "Name", text: Binding(get: { fileName }, set: { fileName = $0; nameEdited = true }))
+                RowSeparator()
+                PickerRow(title: "Category", selection: Binding(get: { categoryID }, set: { newValue in
                     categoryID = newValue
                     categoryEdited = true
                     if !directoryEdited { directory = DownloadManager.shared.folder(for: newValue) }
                 })) {
-                    ForEach(SettingsStore.shared.prefs.categories) { category in
-                        Label(category.name, systemImage: category.symbol).tag(category.id)
-                    }
+                    ForEach(SettingsStore.shared.prefs.categories) { Text($0.name).tag($0.id) }
                 }
-                LabeledContent("Save to") {
-                    HStack {
-                        Text(directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(.secondary)
-                        Button("Choose…", action: chooseFolder)
-                    }
-                }
+                RowSeparator()
+                OpenRow(title: "Save to", value: directory.path.abbreviatingHome, action: chooseFolder)
                 if let master, !master.variants.isEmpty {
-                    Picker("Quality", selection: $variant) {
-                        ForEach(master.variants.sorted { $0.bandwidth > $1.bandwidth }) { item in
-                            Text(item.label).tag(Optional(item.url))
-                        }
+                    RowSeparator()
+                    PickerRow(title: "Quality", selection: $variant) {
+                        ForEach(master.variants.sorted { $0.bandwidth > $1.bandwidth }) { Text($0.label).tag(Optional($0.url)) }
                     }
                 }
-                Stepper(value: $connections, in: 1...32) {
-                    LabeledContent("Max connections", value: "\(connections)")
-                }
-                DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                    TextField("Referrer", text: $referrer)
-                    TextField("Username", text: $username)
-                    SecureField("Password", text: $password)
-                    TextField("Speed limit (KB/s)", text: $speedLimit, prompt: Text("No limit"))
-                }
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
-
+            if showAdvanced {
+                CardSection(title: "More options") {
+                    StepperRow(title: "Connections", value: $connections, range: 1...32)
+                    RowSeparator()
+                    FieldRow(title: "Speed limit (KB/s)", prompt: "No limit", text: $speedLimit)
+                    RowSeparator()
+                    FieldRow(title: "Referrer", text: $referrer)
+                    RowSeparator()
+                    FieldRow(title: "Username", text: $username)
+                    RowSeparator()
+                    FieldRow(title: "Password", text: $password, isSecure: true)
+                }
+            } else {
+                CardSection { OpenRow(title: "More Options") { showAdvanced = true } }
+            }
+        } buttons: {
+            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Download Later") { submit(start: false) }.disabled(url == nil)
+            Button(match == nil ? "Download" : "Download Again") { submit(start: true) }
+                .buttonStyle(GlassButtonStyle(isMain: match == nil)).keyboardShortcut(match == nil ? .defaultAction : nil)
+                .disabled(url == nil)
             if let match {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("You already have part of this file").font(.callout.weight(.semibold))
-                        Text("“\(match.record.fileName)” is \(Int(match.progress * 100))% done (\(Fmt.bytes(match.record.receivedBytes)) of \(Fmt.bytes(match.record.totalBytes))). Continue it with this link instead of starting over.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-            } else if let url, let existing = DownloadManager.shared.existingDownload(for: url) {
-                Label("This link is already in your list (\(existing.statusText.lowercased())).", systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-            }
-
-            HStack {
-                Button("Cancel", role: .cancel, action: close)
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Download Later") { submit(start: false) }
-                    .disabled(url == nil)
-                Button(match == nil ? "Start Download" : "Download Again") { submit(start: true) }
-                    .keyboardShortcut(match == nil ? .defaultAction : nil)
-                    .disabled(url == nil)
-                if let match {
-                    Button("Continue Download") { continueExisting(match) }
-                        .keyboardShortcut(.defaultAction)
-                }
+                Button("Continue") { continueExisting(match) }
+                    .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(width: 580)
         .task(id: address) { await check() }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            FileIcon(fileName: fileName.isEmpty ? "file" : fileName, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(fileName.isEmpty ? "New Download" : fileName)
-                    .font(.headline)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                summary
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
     }
 
     @ViewBuilder private var summary: some View {
@@ -172,17 +131,11 @@ struct AddDownloadView: View {
         case .idle:
             Text(url == nil ? "Enter or paste a link." : " ")
         case .checking:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Checking link…")
-            }
+            Text("Checking link…")
         case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-                .lineLimit(2)
+            Text(message).foregroundStyle(Mercury.danger)
         case .done(let result):
-            Text(describe(result))
-                .foregroundStyle(result.isWebPage ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            Text(describe(result)).foregroundStyle(result.isWebPage ? Mercury.danger : Mercury.caption)
         }
     }
 

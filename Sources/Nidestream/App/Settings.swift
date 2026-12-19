@@ -53,7 +53,6 @@ struct Preferences: Codable, Equatable {
     var notify = true
     var preventSleep = true
     var resumeOnLaunch = false
-    var showMenuBarIcon = true
     var browserCapture = true
     /// Browser downloads start right away, like IDM; turn this on to see the download dialog first.
     var askBeforeBrowserDownloads = false
