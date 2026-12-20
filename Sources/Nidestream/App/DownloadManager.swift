@@ -56,21 +56,10 @@ final class DownloadManager {
 
     func load() {
         let resume = prefs.resumeOnLaunch
-        items = Persistence.loadDownloads().map { stored in
-            var record = stored
-            let fm = FileManager.default
-            if record.status == .processing, record.kind == .http, !fm.fileExists(atPath: record.partURL.path),
-               fm.fileExists(atPath: record.fileURL.path) {
-                // Nidestream quit while the finished file was being moved into place, and the move went through.
-                record.status = .completed
-                record.dateCompleted = Date()
-                record.segments = []
-            } else if record.status.isRunning {
-                record.status = resume ? .queued : .paused
-                record.startWhenPossible = resume
-            }
-            return DownloadItem(record: record)
-        }
+        let stored = Persistence.loadDownloads()
+        items = stored.map { DownloadItem(record: $0.restored(resumeOnLaunch: resume)) }
+        // Cookies dropped here should leave the file too, not only once something else changes.
+        if items.map(\.record) != stored { save() }
         limiter.bytesPerSecond = prefs.speedLimitEnabled ? prefs.speedLimitBytes : 0
         pump()
     }
@@ -265,6 +254,10 @@ final class DownloadManager {
             record.referrer = new.referrer ?? record.referrer
             record.cookies = new.cookies ?? record.cookies
             record.userAgent = new.userAgent ?? record.userAgent
+            if let username = new.username, !username.isEmpty, let password = new.password, !password.isEmpty {
+                record.username = username
+                Keychain.set(password, account: Keychain.downloadAccount(item.id))
+            }
         }
         record.status = .queued
         record.startWhenPossible = true
@@ -485,6 +478,10 @@ final class DownloadManager {
                     source.referrer = record.referrer
                     source.cookies = record.cookies
                     source.userAgent = record.userAgent
+                    // The login that opened the new link goes along with it; this entry's copy would stay in the Keychain for good.
+                    source.username = record.username
+                    source.password = Keychain.get(account: Keychain.downloadAccount(id))
+                    Keychain.delete(account: Keychain.downloadAccount(id))
                     self.continueDownload(existing, with: record.url, probe: probe, from: source)
                     return
                 }
@@ -498,6 +495,7 @@ final class DownloadManager {
                     self.launches[id] = nil
                     self.runIDs[id] = nil
                     self.items.removeAll { $0.id == id }
+                    Keychain.delete(account: Keychain.downloadAccount(id))
                     DownloadToast.show(fileName: twin.record.fileName, size: twin.record.totalBytes, title: "Already downloading in Nidestream")
                     self.pump()
                     self.save()
@@ -695,10 +693,7 @@ final class DownloadManager {
                     item.record.totalBytes = size
                     item.record.receivedBytes = size
                 }
-                item.record.status = .completed
-                item.record.dateCompleted = Date()
-                item.record.segments = []
-                item.record.cookies = nil
+                item.record.markCompleted()
                 item.parts = nil
                 Notifier.downloadFinished(item)
             case .failure(let error):

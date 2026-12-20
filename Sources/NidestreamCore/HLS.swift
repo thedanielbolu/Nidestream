@@ -276,7 +276,8 @@ public final class HLSDownloader: DownloadRunner, @unchecked Sendable {
         configuration.timeoutIntervalForRequest = job.timeout
         configuration.httpMaximumConnectionsPerHost = max(2, job.concurrency)
         job.proxy.apply(to: configuration)
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration, delegate: RequestDelegate(source: job.playlistURL, headers: job.headers),
+                                 delegateQueue: nil)
         defer { session.invalidateAndCancel() }
 
         let ticker = Task { [weak self] in
@@ -382,7 +383,8 @@ public final class HLSDownloader: DownloadRunner, @unchecked Sendable {
 
     private func request(_ url: URL, range: ClosedRange<Int64>? = nil) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: job.timeout)
-        for (name, value) in job.headers { request.setValue(value, forHTTPHeaderField: name) }
+        // The cookies were read for the playlist's address, and a playlist can name any server.
+        for (name, value) in CookieScope(job.playlistURL).headers(job.headers, for: url) { request.setValue(value, forHTTPHeaderField: name) }
         if let range { request.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range") }
         return request
     }

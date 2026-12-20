@@ -178,7 +178,7 @@ struct AddDownloadView: View {
             let result = try await Prober.probe(url: url, headers: headers, credential: credential, proxy: SettingsStore.shared.prefs.proxy)
             guard !Task.isCancelled else { return }
             if result.isHLS {
-                master = await loadMaster(result.finalURL, headers: headers)
+                master = await loadMaster(result.finalURL, from: url, headers: headers)
                 variant = master?.variants.max { $0.bandwidth < $1.bandwidth }?.url
                 if !nameEdited {
                     let title = base?.note.flatMap { $0.isEmpty ? nil : HTTPHeaderParsing.sanitizeFileName($0) }
@@ -200,10 +200,11 @@ struct AddDownloadView: View {
         }
     }
 
-    private func loadMaster(_ url: URL, headers: [String: String]) async -> HLSMasterPlaylist? {
+    /// `source` is the address entered, which may have redirected to the playlist at `url`.
+    private func loadMaster(_ url: URL, from source: URL, headers: [String: String]) async -> HLSMasterPlaylist? {
         var request = URLRequest(url: url)
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        for (name, value) in CookieScope(source).headers(headers, for: url) { request.setValue(value, forHTTPHeaderField: name) }
+        guard let (data, response) = try? await URLSession.shared.data(for: request, delegate: RequestDelegate(source: source, headers: headers)),
               let text = String(data: data, encoding: .utf8),
               case .master(let master)? = try? HLSParser.parse(text, baseURL: response.url ?? url) else { return nil }
         return master
@@ -213,6 +214,8 @@ struct AddDownloadView: View {
         guard let url, case .done(let result) = probe else { return }
         var source = base ?? NewDownload(url: url)
         if !referrer.isEmpty { source.referrer = referrer }
+        source.username = username
+        source.password = password
         DownloadManager.shared.continueDownload(item, with: url, probe: result, from: source)
         close()
     }

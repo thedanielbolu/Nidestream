@@ -103,6 +103,7 @@ Sources/NidestreamCore/         Download engine (no UI)
   SegmentPlanner.swift         How files are split between connections
   HLS.swift                    HLS playlist parser and stream downloader (AES-128)
   Prober.swift                 Size, name, type and range support of a link
+  CookieScope.swift            Which servers a download's cookies may go to
   HTTPHeaderParsing.swift      Content-Disposition, Content-Range, file names
   Links.swift                  Link extraction, site crawler, batch patterns
   HTTPServerParsing.swift      Tiny HTTP parser for the browser bridge

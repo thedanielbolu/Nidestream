@@ -459,6 +459,11 @@ public final class SegmentedDownloader: NSObject, DownloadRunner, URLSessionData
 
     // MARK: - URLSessionDataDelegate
 
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                           newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(CookieScope(job.url).redirected(request, headers: job.headers))
+    }
+
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                            completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
         guard state == .running, let index = segmentForTask[ObjectIdentifier(dataTask)] else {
@@ -578,7 +583,7 @@ public final class SegmentedDownloader: NSObject, DownloadRunner, URLSessionData
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                            completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if let credential = job.credential, CredentialDelegate.acceptsPassword(challenge), challenge.previousFailureCount == 0 {
+        if let credential = job.credential, RequestDelegate.acceptsPassword(challenge), challenge.previousFailureCount == 0 {
             completionHandler(.useCredential, credential)
         } else {
             completionHandler(.performDefaultHandling, nil)

@@ -35,7 +35,7 @@ public enum Prober {
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
 
-        let delegate = credential.map(CredentialDelegate.init(credential:))
+        let delegate = RequestDelegate(source: url, headers: headers, credential: credential)
         let ranged = try await request(url: url, headers: headers, range: true, session: session, delegate: delegate, timeout: timeout)
         if ranged.statusCode == 416 {
             // Some servers reject a range on tiny or empty files; ask again for the whole thing.
@@ -45,7 +45,7 @@ public enum Prober {
     }
 
     private static func request(url: URL, headers: [String: String], range: Bool, session: URLSession,
-                                delegate: CredentialDelegate?, timeout: TimeInterval) async throws -> ProbeResult {
+                                delegate: RequestDelegate, timeout: TimeInterval) async throws -> ProbeResult {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")

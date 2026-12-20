@@ -156,17 +156,28 @@ public enum FileUtils {
     }
 }
 
-/// Supplies a username/password to HTTP auth challenges for a single task.
-final class CredentialDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    let credential: URLCredential
+/// Keeps a download's cookies on their own site when a server redirects, and answers HTTP auth
+/// challenges with its username/password, if it has one.
+public final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let source: URL
+    private let headers: [String: String]
+    private let credential: URLCredential?
 
-    init(credential: URLCredential) {
+    /// `headers` are the download's own, and `source` the address their cookies were read for.
+    public init(source: URL, headers: [String: String], credential: URLCredential? = nil) {
+        self.source = source
+        self.headers = headers
         self.credential = credential
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if Self.acceptsPassword(challenge), challenge.previousFailureCount == 0 {
+    public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                           newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(CookieScope(source).redirected(request, headers: headers))
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                           completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if let credential, Self.acceptsPassword(challenge), challenge.previousFailureCount == 0 {
             completionHandler(.useCredential, credential)
         } else {
             completionHandler(.performDefaultHandling, nil)

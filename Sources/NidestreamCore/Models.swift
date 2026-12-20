@@ -96,6 +96,31 @@ public struct DownloadRecord: Codable, Sendable, Identifiable, Equatable {
         if let etag, !etag.hasPrefix("W/") { return etag }
         return lastModified
     }
+
+    /// Marks the download finished and drops what only an unfinished one needs, the browser's cookies included.
+    public mutating func markCompleted() {
+        status = .completed
+        dateCompleted = Date()
+        segments = []
+        cookies = nil
+    }
+
+    /// The download as it carries on after Nidestream was closed, which may have been in the middle of it.
+    public func restored(resumeOnLaunch: Bool) -> DownloadRecord {
+        var record = self
+        let fm = FileManager.default
+        if status == .processing, kind == .http, !fm.fileExists(atPath: partURL.path), fm.fileExists(atPath: fileURL.path) {
+            // Nidestream quit while the finished file was being moved into place, and the move went through.
+            record.markCompleted()
+        } else if status == .completed {
+            // Version 1.0.7 and earlier kept the cookies of a download finished by the step above.
+            record.cookies = nil
+        } else if status.isRunning {
+            record.status = resumeOnLaunch ? .queued : .paused
+            record.startWhenPossible = resumeOnLaunch
+        }
+        return record
+    }
 }
 
 public struct FileCategory: Codable, Hashable, Identifiable, Sendable {
