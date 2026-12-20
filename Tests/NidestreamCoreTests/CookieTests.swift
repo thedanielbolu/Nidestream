@@ -194,6 +194,25 @@ import Testing
         #expect(web.requests.filter { $0.login == "me:secret" }.map(\.url) == Array(repeating: "http://cdn.example.com/file.zip", count: 2))
     }
 
+    /// macOS says which host asks, and has to name it the way the address does.
+    @Test(arguments: [
+        ("http://www.example.com:8080/file", "http://www.example.com:8080/file"),
+        ("http://WWW.Example.com/file", nil),
+        ("http://www.example.com./file", nil),
+        ("http://bücher.example/file", "http://xn--bcher-kva.example/file"),
+        ("http://192.0.2.7:81/file", "http://192.0.2.7:81/file"),
+        ("http://[2001:db8::1]/file", "http://[2001:db8::1]/file"),
+        ("http://[2001:db8::1]:8080/file", "http://[2001:db8::1]:8080/file"),
+        ("http://nas/file", "http://nas/file"),
+    ])
+    func loginsReachEveryKindOfHost(_ address: String, _ asked: String?) async throws {
+        let page = FakeWeb.Page.locked(Data("content".utf8))
+        let web = try await FakeWeb(Dictionary(uniqueKeysWithValues: Set([address, asked ?? address, address.lowercased()]).map { ($0, page) }))
+        let probe = try await Prober.probe(url: try #require(URL(string: address)), headers: headers, credential: login, proxy: web.proxy)
+        #expect(probe.totalBytes == 7)
+        #expect(web.requests.last?.login == "me:secret")
+    }
+
     /// The first site gets the login it asks for, then sends the download to one that asks as well.
     @Test func loginsStayBehindOnARedirect() async throws {
         let web = try await FakeWeb([

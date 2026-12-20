@@ -4,10 +4,8 @@ Shared note between the agents that work on Nidestream. Read it before you start
 
 ## Current state
 
-- App 1.0.8 and extension 1.3.1 are released. 1.0.8 is 1.0.7 with the privacy fixes described in the log.
-- The website's privacy policy describes 1.0.8. Not released yet, on `thedanielbolu/determined-blackwell-764c42`: cookies
-  and login stay behind when a download's address changes to another website, and the login after a redirect to one. The
-  policy on that branch says so.
+- App 1.0.9 and extension 1.3.1 are released. 1.0.8 and 1.0.9 are 1.0.7 with the privacy fixes described in the log.
+- The website's privacy policy describes 1.0.9.
 
 ## Working on now
 
@@ -15,8 +13,6 @@ Nobody.
 
 ## Next up
 
-- The owner decides when the branch above is merged and released. `docs/privacy.html` on it goes online together with the
-  app version that has the change, not before.
 - The owner uploads extension 1.3.1 to the stores: `docs/store/PUBLISHING.md`, "Updating".
 - `docs/index.html` says "coming soon" for both stores. Link the Firefox listing once the owner gives its address.
 - To decide: keep the "Download video" button off YouTube before the Chrome upload. Google can reject an extension for it.
@@ -53,6 +49,14 @@ Nobody.
 - macOS's own cookie store answers which suffixes are shared, so the app doesn't carry a list that goes out of date.
 
 ## Log
+
+### 2026-12-20, Claude, released from `main`
+
+- Released 1.0.9 with the two entries below. Pushing `main` publishes `docs/`, so the policy went online with the app.
+- Added a test that logins still reach every kind of host: with a port, IPv4, IPv6, one-word and accented names.
+- Checked: `scripts/test.sh` passes (66 tests). Logins over https, against a local server with a throwaway certificate.
+- Not checked: any real website, and an Intel Mac or macOS before 27.
+- Left: the items under Next up and Known problems.
 
 ### 2026-12-20, Claude, `thedanielbolu/determined-blackwell-764c42`, after the entry below
 
