@@ -48,6 +48,16 @@ import Testing
         #expect(!CookieScope(try #require(URL(string: source))).covers(try #require(URL(string: target))))
     }
 
+    /// A playlist can name a host with thousands of labels, and each one takes a question to the cookie store.
+    @Test func absurdlyLongNamesAreAnsweredAtOnce() throws {
+        let scope = CookieScope(try #require(URL(string: "https://www.example.com/a")))
+        let long = try #require(URL(string: "https://" + String(repeating: "a.", count: 2000) + "example.com/a"))
+        let start = ContinuousClock.now
+        #expect(!scope.covers(long))
+        #expect(scope.headers(["Cookie": "session=1", "User-Agent": "Test"], for: long) == ["User-Agent": "Test"])
+        #expect(ContinuousClock.now - start < .seconds(1))
+    }
+
     @Test func onlyCookiesAreLeftOut() throws {
         let scope = CookieScope(try #require(URL(string: "https://www.example.com/")))
         let headers = ["cookie": "session=1", "Referer": "https://www.example.com/watch", "User-Agent": "Test"]

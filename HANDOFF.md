@@ -4,9 +4,8 @@ Shared note between the agents that work on Nidestream. Read it before you start
 
 ## Current state
 
-- App 1.0.7 and extension 1.3.1 are released.
-- Branch `thedanielbolu/determined-blackwell-764c42` holds three privacy fixes for the next version. It isn't merged,
-  pushed or released.
+- App 1.0.8 and extension 1.3.1 are released. 1.0.8 is 1.0.7 with the privacy fixes described in the log.
+- The website's privacy policy describes 1.0.8.
 
 ## Working on now
 
@@ -14,15 +13,15 @@ Nobody.
 
 ## Next up
 
-- Merge the privacy fixes, then release them. `docs/privacy.html` on that branch describes the new behaviour, so
-  publish it together with the app version that has the fixes.
+- The owner uploads extension 1.3.1 to the stores: `docs/store/PUBLISHING.md`, "Updating".
+- `docs/index.html` says "coming soon" for both stores. Link the Firefox listing once the owner gives its address.
+- To decide: keep the "Download video" button off YouTube before the Chrome upload. Google can reject an extension for it.
 
 ## Not tested
 
-- The cookie and login fixes in the app itself with a real website.
-- The New Download window's part: the quality list, and Continue passing on a typed login. It was only compiled.
-- The shared-suffix check on macOS 14 to 26 (tried on 27.0.1). If macOS doesn't refuse `co.uk` and `github.io`,
-  cookies go to the exact host only.
+- Anything on macOS 14 to 26 or on an Intel Mac; only 27.0.1 on Apple silicon was used. If macOS there doesn't refuse
+  `co.uk` and `github.io`, cookies go to the exact host only.
+- The cookie rules over https in the app itself (only in unit tests), and with a SOCKS proxy.
 
 ## Known problems
 
@@ -31,6 +30,11 @@ Nobody.
 - Passwords that 1.0.7 and earlier left in the Keychain for dropped duplicates are still there.
 - `dropsConnectionsThatDontHelp` in the integration tests depends on timing and fails now and then on a busy Mac:
   5 of 24 runs on main at 5d1f1df, 4 of 24 with the privacy fixes.
+- An https playlist that names `http://` addresses on its own site gets no cookies there, also when macOS turns the
+  request into https by itself (hosts on its HSTS list, such as all `.dev` names).
+- The quality list in New Download is fetched with the system's proxy, not the one set in Settings. So it was in 1.0.7.
+- A download's password is offered to whichever server asks for it, also after a redirect. So it was in 1.0.7.
+- If `downloads.json` can't be read, the list is empty and the next change or quit overwrites the file. So it was in 1.0.7.
 
 ## Decisions to keep
 
@@ -40,6 +44,20 @@ Nobody.
 - macOS's own cookie store answers which suffixes are shared, so the app doesn't carry a list that goes out of date.
 
 ## Log
+
+### 2026-12-20, Claude, released from `main`
+
+- Released 1.0.8 with the privacy fixes of the entry below, and three more found in review:
+  - A server name longer than DNS allows no longer keeps `CookieScope` busy for seconds.
+  - A login changed while a link is checked moves along whole, not the old user name with the new password.
+  - Continue on a download that was removed meanwhile starts it as a new one. Before, it only left the password in the
+    Keychain.
+- `scripts/test.sh` picks a free port now. On the fixed one it once reached another program's server.
+- Checked: `scripts/test.sh` passes (58 tests). A copy of the app with its own list, port and Keychain entries, against a
+  local server standing in for several sites (30 checks): redirects, an encrypted stream from three sites, duplicates
+  with a login, the launch clean-up, the quality list, and a login typed in New Download and passed on with Continue. The
+  last two fixes fail those checks without the change. These scripts aren't in the repository.
+- Left: the items under Next up and Known problems.
 
 ### 2026-12-20, Claude, `thedanielbolu/determined-blackwell-764c42`
 

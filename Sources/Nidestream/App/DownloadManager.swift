@@ -247,6 +247,7 @@ final class DownloadManager {
 
     /// Points an unfinished download at a newer link and continues it from where it stopped.
     func continueDownload(_ item: DownloadItem, with url: URL, probe: ProbeResult, from new: NewDownload? = nil) {
+        guard self.item(item.id) != nil else { return }   // removed meanwhile: nothing to save a login for
         if item.record.status.isRunning { stopRunner(item) }
         runIDs[item.id] = nil
         var record = LinkRefresh.refreshed(item.record, with: probe, url: url)
@@ -479,7 +480,8 @@ final class DownloadManager {
                     source.cookies = record.cookies
                     source.userAgent = record.userAgent
                     // The login that opened the new link goes along with it; this entry's copy would stay in the Keychain for good.
-                    source.username = record.username
+                    // Both as they are now: it may have been changed while the link was checked.
+                    source.username = item.record.username
                     source.password = Keychain.get(account: Keychain.downloadAccount(id))
                     Keychain.delete(account: Keychain.downloadAccount(id))
                     self.continueDownload(existing, with: record.url, probe: probe, from: source)

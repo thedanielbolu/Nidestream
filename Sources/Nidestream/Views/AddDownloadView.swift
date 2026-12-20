@@ -212,6 +212,8 @@ struct AddDownloadView: View {
 
     private func continueExisting(_ item: DownloadItem) {
         guard let url, case .done(let result) = probe else { return }
+        // Removed from the list while this window was open: then it's a new download.
+        guard DownloadManager.shared.item(item.id) != nil else { return submit(start: true) }
         var source = base ?? NewDownload(url: url)
         if !referrer.isEmpty { source.referrer = referrer }
         source.username = username

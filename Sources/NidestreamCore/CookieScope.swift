@@ -29,7 +29,8 @@ public struct CookieScope: Sendable {
 
     /// The headers to send to `url`: all of them, or all but the cookies.
     public func headers(_ headers: [String: String], for url: URL) -> [String: String] {
-        covers(url) ? headers : headers.filter { !Self.isCookie($0.key) }
+        guard headers.keys.contains(where: Self.isCookie), !covers(url) else { return headers }
+        return headers.filter { !Self.isCookie($0.key) }
     }
 
     /// The request to follow a redirect with. URLSession copies a `Cookie` header to wherever a
@@ -54,7 +55,8 @@ public struct CookieScope: Sendable {
     /// The registrable domain of `host` (`example.co.uk` for `www.example.co.uk`), or nil when it has none.
     static func site(of host: String) -> String? {
         var address = in_addr()
-        guard !host.contains(":"), inet_aton(host, &address) == 0, !isSharedSuffix(host) else { return nil }
+        // No real name is longer, and every label in it takes a question to the cookie store.
+        guard host.utf8.count <= 253, !host.contains(":"), inet_aton(host, &address) == 0, !isSharedSuffix(host) else { return nil }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         for index in labels.indices.dropFirst() where isSharedSuffix(labels[index...].joined(separator: ".")) {
             return labels[(index - 1)...].joined(separator: ".")
