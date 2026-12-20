@@ -20,7 +20,8 @@ struct AddLinksView: View {
 
     var body: some View {
         DialogPage(width: 520) {
-            CardSection(title: "Links", footer: "One or more, or a block of text: Nidestream picks out the links.") {
+            VStack(alignment: .leading, spacing: 14) {
+                DialogHeader(symbol: "link", colour: Hue.blue, title: "Add links") { Text("Paste one or more, or any text with links in it.") }
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $text)
                         .font(.system(size: 13, design: .monospaced))
@@ -33,16 +34,18 @@ struct AddLinksView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .padding(.vertical, 14).padding(.horizontal, 11)
-                .frame(height: 200)
+                .padding(.vertical, 9).padding(.horizontal, 5)
+                .frame(height: 180)
+                .background(Mercury.field, in: .rect(cornerRadius: 8, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Mercury.fieldEdge) }
             }
         } buttons: {
             Text(links.isEmpty ? "No links yet" : "\(links.count) link\(links.count == 1 ? "" : "s")")
-                .font(.system(size: 13)).monospacedDigit().foregroundStyle(Mercury.caption).padding(.leading, 16)
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Mercury.caption)
             Spacer()
             Button("Cancel", action: close).keyboardShortcut(.cancelAction)
-            Button(links.count > 1 ? "Add \(links.count) Links" : "Add Link", action: submit)
-                .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
+            Button("Continue", action: submit)
+                .buttonStyle(PillButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
                 .disabled(links.isEmpty)
         }
     }

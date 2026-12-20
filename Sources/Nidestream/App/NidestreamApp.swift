@@ -52,6 +52,11 @@ enum AppScenes {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            if UIRender.showsSamples {
+                BackgroundApp.start()
+                DispatchQueue.main.async { MainActor.assumeIsolated { UIRender.showSamples() } }
+                return
+            }
             SettingsStore.shared.onChange = { _ in DownloadManager.shared.applySettings() }
             DownloadManager.shared.load()
             BrowserBridge.shared.start()
@@ -71,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if !ExtensionStatus.shared.isConnected {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     MainActor.assumeIsolated {
-                        if !ExtensionStatus.shared.isConnected { WindowPresenter.showBrowserSetup() }
+                        if !ExtensionStatus.shared.isConnected, !BrowserNotice.isDismissed { WindowPresenter.showBrowserSetup() }
                     }
                 }
             }
@@ -148,10 +153,17 @@ struct AppCommands: Commands {
         }
         CommandGroup(after: .textEditing) {
             Button("Find…") {
-                WindowPresenter.showMain()
-                UIState.shared.find()
+                WindowPresenter.showMain(page: UIState.shared.page == .settings ? .downloads : nil)
+                DispatchQueue.main.async { UIState.shared.isSearching = true }   // once there is a field
             }
             .keyboardShortcut("f")
+        }
+        CommandGroup(replacing: .sidebar) {
+            ForEach(Array([AppPage.downloads, .finished, .queue].enumerated()), id: \.element) { index, page in
+                Button(page.title) { WindowPresenter.showMain(page: page) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+            }
+            Divider()
         }
         CommandGroup(replacing: .newItem) {
             Button("New Download…") { WindowPresenter.showAdd() }
@@ -178,29 +190,39 @@ private struct DownloadCommands: View {
     private var manager: DownloadManager { .shared }
 
     var body: some View {
+        // For what is picked, which can only be seen in the main window.
+        let nothingPicked = ui.selection.isEmpty || !ui.mainWindowIsKey
+        Button("Details") { Actions.showDetails(ui.selection) }
+            .keyboardShortcut("i")
+            .disabled(nothingPicked || ui.selection.count != 1)
+        Divider()
         Button("Resume") { Actions.resume(ui.selection) }
             .keyboardShortcut("r")
-            .disabled(ui.selection.isEmpty)
+            .disabled(nothingPicked)
         Button("Pause") { Actions.pause(ui.selection) }
             .keyboardShortcut(".")
-            .disabled(ui.selection.isEmpty)
+            .disabled(nothingPicked)
         Button("Restart") { Actions.restart(ui.selection) }
-            .disabled(ui.selection.isEmpty)
-        Button("Remove…") { Actions.remove(ui.selection) }
+            .disabled(nothingPicked)
+        Button("Remove…") {
+            // In a text field the same keys delete to the start of the line.
+            if let text = NSApp.keyWindow?.firstResponder as? NSTextView { text.deleteToBeginningOfLine(nil) } else { Actions.remove(ui.selection) }
+        }
             .keyboardShortcut(.delete)
-            .disabled(ui.selection.isEmpty)
+            .disabled(nothingPicked)
         Divider()
         Button("Resume All") { manager.resumeAll() }
             .keyboardShortcut("r", modifiers: [.command, .option])
         Button("Pause All") { manager.pauseAll() }
             .keyboardShortcut(".", modifiers: [.command, .option])
-        Button("Remove Completed") { manager.removeCompleted() }
+        Button("Remove Finished…") { Actions.remove(Set(manager.finishedItems.map(\.id))) }
+            .disabled(manager.finishedItems.isEmpty)
         Divider()
         Button("Start Queue") { manager.startQueue() }
             .disabled(manager.queueRunning)
         Button("Stop Queue") { manager.stopQueue() }
             .disabled(!manager.queueRunning)
-        Button("Queue & Scheduler…") { WindowPresenter.showScheduler() }
+        Button("Schedule…") { WindowPresenter.showScheduler() }
             .keyboardShortcut("s", modifiers: [.command, .option])
         Divider()
         Toggle("Speed Limiter", isOn: $settings.prefs.speedLimitEnabled)

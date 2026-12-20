@@ -1,46 +1,59 @@
-// Mercury: liquid controls over quiet cards. Daniel's design system, dark only here: Nidestream is
+// Mercury: liquid controls over quiet content. Daniel's design system, dark only here: Nidestream is
 // always dark, whatever the Mac is set to (see main.swift).
 //
+// This is Mercury for a desktop window: the floating bubble bar at the bottom, large titles on the colour of the page, and
+// a Mac table, toolbar and menus between them. Glass only looks like glass over something, so there is always colour or
+// content behind it, and it has no dark tint of its own.
+//
 // On macOS 26 and later the floating controls are Apple’s Liquid Glass. Before that they are frosted.
-// Mercury asks for macOS 15; the few newer calls are guarded, so Nidestream still runs on macOS 14.
 
 import AppKit
-import Combine
 import SwiftUI
 
 // MARK: - Tokens
 
 enum Mercury {
-    // Page and cards
     static let page = Color(.rgb(1, 0, 2))
-    static let card = Color(.rgb(30, 28, 31))
+    /// Things that stand on the page: the details pane, boxes.
+    static let card = Color(.rgb(24, 23, 25))
     static let rowPressed = Color(.rgb(255, 255, 255, 0.08))
-    static let separator = Color(.rgb(255, 255, 255, 0.08), strong: .rgb(255, 255, 255, 0.4))
-    /// An outline around cards, drawn only with Increase Contrast.
-    static let cardEdge = Color(.clear, strong: .rgb(255, 255, 255, 0.5))
+    static let separator = Color(.rgb(255, 255, 255, 0.1), strong: .rgb(255, 255, 255, 0.45))
     static let label = Color.white
-    static let caption = Color(.rgb(142, 142, 147))
-    static let danger = Color(.rgb(255, 66, 69))
+    static let caption = Color(.rgb(152, 152, 157), strong: .rgb(200, 200, 205))
+    static let danger = Color(.rgb(255, 84, 86), strong: .rgb(255, 130, 130))
 
     /// Nidestream’s one colour: the light blue of its icon. Everything else is neutral. Components draw it with `.tint`.
     static let accent = Color(.rgb(110, 190, 255), strong: .rgb(190, 226, 255))
 
+    /// The accent’s deep partner, under whatever is selected in a menu: the accent is written on it.
+    static let deep = Color(.rgb(8, 40, 98))
+    /// The light behind the glass.
+    static let glow = Color(.rgb(64, 150, 255))
+
+    // Controls on the page
+    static let control = Color(.rgb(255, 255, 255, 0.11), strong: .rgb(255, 255, 255, 0.22))
+    static let controlPressed = Color(.rgb(255, 255, 255, 0.2), strong: .rgb(255, 255, 255, 0.36))
+    static let field = Color(.rgb(255, 255, 255, 0.05))
+    static let fieldEdge = Color(.rgb(255, 255, 255, 0.2), strong: .rgb(255, 255, 255, 0.6))
+
     // Floating glass
+    /// Only for glass over other apps, where anything can be behind it.
     static let glassTint = Color(.rgb(28, 26, 29, 0.72))
     static let glassFrosted = Color(.rgb(28, 26, 29, 0.84))
     static let glassEdge = Color(.rgb(255, 255, 255, 0.14))
-    static let bubble = Color(.rgb(255, 255, 255, 0.1), strong: .rgb(255, 255, 255, 0.28))
     static let badge = Color(.rgb(255, 66, 70))
+    static let bubble = Color(.rgb(12, 48, 108, 0.85), strong: .rgb(255, 255, 255, 0.28))
+    /// Whether floating controls are real glass.
+    static var isLiquid: Bool {
+        if #available(macOS 26.0, *) { return !drawsFrosted }
+        return false
+    }
     /// Draws the frosted look on every system. Liquid Glass can’t be drawn outside a visible window (see UIRender).
     nonisolated(unsafe) static var drawsFrosted = false
 
-    static let cardRadius: CGFloat = 24
-    static let rowHeight: CGFloat = 48
-    static let margin: CGFloat = 18
-    /// The strip at the top that holds the window buttons, the title and the glass buttons.
-    nonisolated static let topBar: CGFloat = 52
-    /// Space the floating bar takes at the bottom, so the last row can scroll clear of it.
-    static let bottomBar: CGFloat = 92
+    static let margin: CGFloat = 20
+    /// The room the floating bar takes at the bottom.
+    static let foot: CGFloat = 92
 
     /// The only animations. None of them bounce: the changes come from the app, so there is no momentum to carry.
     enum Motion {
@@ -90,9 +103,25 @@ struct GlassPane<S: InsettableShape>: View {
 
     var body: some View {
         if #available(macOS 26.0, *), !Mercury.drawsFrosted {
-            shape.fill(.clear).glassEffect(.regular.tint(Mercury.glassTint), in: shape)
+            shape.fill(.clear).glassEffect(.regular, in: shape)
         } else {
             FrostedPane(shape: shape)
+        }
+    }
+}
+
+/// The deep blue glass under what is picked in a list. The accent is written on it.
+struct PickedGlass<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlActiveState) private var activity
+
+    var body: some View {
+        if Mercury.isLiquid, activity != .inactive || !isEnabled, #available(macOS 26.0, *) {
+            Color.clear.glassEffect(.regular.tint(isEnabled ? (contrast == .increased ? .white.opacity(0.3) : Mercury.deep.opacity(0.66)) : nil), in: shape)
+        } else {
+            shape.fill(isEnabled ? Mercury.bubble : Mercury.control)
         }
     }
 }
@@ -108,26 +137,25 @@ private struct FrostedPane<S: InsettableShape>: View {
     }
 }
 
-/// A round or capsule glass button, 36 points tall.
+/// A glass button, 28 points tall: round for a symbol, a capsule for a word. Only for buttons that float.
 struct GlassButtonStyle: ButtonStyle {
     var isRound = false
-    /// The main action of a dialog, written in the tint.
-    var isMain = false
+    var size: CGFloat = 28
 
-    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration, isRound: isRound, isMain: isMain) }
+    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration, isRound: isRound, size: size) }
 
     private struct Label: View {
         let configuration: ButtonStyleConfiguration
         let isRound: Bool
-        let isMain: Bool
+        let size: CGFloat
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
             configuration.label
-                .font(.system(size: isRound ? 15 : 13, weight: .semibold))
-                .foregroundStyle(!isEnabled ? AnyShapeStyle(.tertiary) : isMain ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                .padding(.horizontal, isRound ? 0 : 14)
-                .frame(minWidth: 36, minHeight: 36)
+                .font(.system(size: isRound ? 13 : 12.5, weight: .medium))
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                .padding(.horizontal, isRound ? 0 : 12)
+                .frame(minWidth: size, minHeight: size)
                 .modifier(GlassButtonSurface(isPressed: configuration.isPressed))
                 .contentShape(.capsule)
         }
@@ -139,7 +167,7 @@ private struct GlassButtonSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *), !Mercury.drawsFrosted {
-            content.glassEffect(.regular.tint(Mercury.glassTint).interactive(), in: .capsule)
+            content.glassEffect(.regular.interactive(), in: .capsule)
         } else {
             content
                 .background { FrostedPane(shape: Capsule()) }
@@ -148,53 +176,72 @@ private struct GlassButtonSurface: ViewModifier {
     }
 }
 
-/// A round glass button that a second one splits off from, and merges back into. Put it at the top right of a page.
-struct GlassActions: View {
-    /// Read aloud, and shown when the pointer rests on the round button.
-    let title: String
-    var symbol = "plus"
-    let action: () -> Void
-    /// The text of the second button. One word.
-    var second = ""
-    /// Shown when the pointer rests on the second button.
-    var secondHelp = ""
-    var secondShown = false
-    var secondAction: () -> Void = {}
-    /// Set this to false on pages that have no actions, and the buttons dissolve.
-    var isShown = true
-    @Namespace private var namespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// Pieces of glass that flow together when they meet, and split off from each other. Give each one a `glassPiece`.
+struct GlassGroup<Content: View>: View {
+    /// Closer than this they are one piece.
+    var reach: CGFloat = 8
+    @ViewBuilder var content: Content
 
     var body: some View {
-        buttons.animation(Mercury.Motion.settle(reduceMotion: reduceMotion), value: [isShown, secondShown])
-    }
-
-    @ViewBuilder private var buttons: some View {
         if #available(macOS 26.0, *), !Mercury.drawsFrosted {
-            GlassEffectContainer(spacing: 8) {   // closer than this, the two pieces of glass flow together
-                HStack(spacing: 8) {
-                    if isShown && secondShown {
-                        secondButton
-                            .glassEffectID("second", in: namespace)
-                            .glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
-                    }
-                    if isShown { firstButton.glassEffectID("first", in: namespace).glassEffectTransition(.materialize) }
-                }
-            }
+            GlassEffectContainer(spacing: reach) { content }
         } else {
-            HStack(spacing: 8) {
-                if isShown && secondShown { secondButton.transition(.opacity) }
-                if isShown { firstButton.transition(.opacity) }
-            }
+            content
         }
     }
+}
 
-    private var firstButton: some View {
-        Button(title, systemImage: symbol, action: action).labelStyle(.iconOnly).buttonStyle(GlassButtonStyle(isRound: true)).help(title)
+private struct GlassPiece: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), !Mercury.drawsFrosted {
+            content.glassEffectID(id, in: namespace).glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
+        } else {
+            content.transition(.opacity)
+        }
+    }
+}
+
+extension View {
+    func glassPiece(_ id: String, in namespace: Namespace.ID) -> some View { modifier(GlassPiece(id: id, namespace: namespace)) }
+}
+
+/// A button on the page, in dialogs, Settings and the details pane. The one that Return presses is white.
+struct PillButtonStyle: ButtonStyle {
+    var isMain = false
+    var isDestructive = false
+    /// For the one main button at the top of a page.
+    var isLarge = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration: configuration, isMain: isMain, isDestructive: isDestructive, isLarge: isLarge)
     }
 
-    private var secondButton: some View {
-        Button(second, action: secondAction).buttonStyle(GlassButtonStyle()).help(secondHelp)
+    private struct Label: View {
+        let configuration: ButtonStyleConfiguration
+        let isMain: Bool
+        let isDestructive: Bool
+        let isLarge: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: isMain ? .semibold : .medium)).lineLimit(1)
+                .foregroundStyle(isMain ? Color.black : isDestructive ? Mercury.danger : Mercury.label)
+                .padding(.horizontal, isLarge ? 20 : 13).frame(minHeight: isLarge ? 34 : 26)
+                .background {
+                    Capsule().fill(isMain ? Color.white.opacity(configuration.isPressed ? 0.72 : isHovered ? 0.88 : 1)
+                                   : configuration.isPressed ? Mercury.controlPressed : Mercury.control)
+                    if isHovered, !isMain { Capsule().fill(Mercury.rowPressed) }
+                }
+                .contentShape(.capsule)
+                .opacity(isEnabled ? 1 : 0.4)
+                .onHover { isHovered = $0 && isEnabled }
+        }
     }
 }
 
@@ -232,35 +279,71 @@ struct GlassMessage: View {
 struct BubbleBarItem<ID: Hashable>: Identifiable {
     let id: ID
     let title: String
-    let symbol: String
+    var symbol = ""
+    /// A symbol that keeps its own colour, in the bubble and out of it.
+    var colour: Color?
     var badge = 0
     /// What the badge counts, read aloud after the number.
-    var badgeMeaning = "waiting"
+    var badgeMeaning = "need attention"
 }
 
-/// The floating glass bar with a bubble that slides to the selected item. Whatever is inside the bubble is drawn in
-/// the tint and slightly larger, even while the bubble is halfway across a label. Click an item, or press and drag
-/// the bubble. Use one per window, at the bottom centre, 16 points from the edge.
+/// How large a bubble bar is, and whether it has symbols.
+struct BubbleBarSize {
+    let height: CGFloat
+    let pitch: CGFloat
+    /// How much wider the bubble is than the room between two items.
+    let overlap: CGFloat
+    let inset: CGFloat
+    /// How far the bubble stands out of the bar, above and below, while it moves.
+    let reach: CGFloat
+    /// Nil for words only.
+    let symbolSize: CGFloat?
+    let textSize: CGFloat
+
+    /// The bar at the bottom of a window.
+    static let floating = BubbleBarSize(height: 58, pitch: 84, overlap: 9, inset: 4, reach: 4, symbolSize: 18, textSize: 10.5)
+    /// Tabs at the top of a page.
+    static let tabs = BubbleBarSize(height: 60, pitch: 86, overlap: 6, inset: 4, reach: 4, symbolSize: 20, textSize: 11.5)
+    /// A few words to choose from.
+    static func words(pitch: CGFloat) -> BubbleBarSize {
+        BubbleBarSize(height: 30, pitch: pitch, overlap: 4, inset: 3, reach: 3, symbolSize: nil, textSize: 12.5)
+    }
+
+    fileprivate var bubble: CGSize { CGSize(width: pitch + overlap, height: height - inset * 2) }
+    func width(items: Int) -> CGFloat { inset * 2 + bubble.width + pitch * CGFloat(items - 1) }
+    fileprivate func centre(_ position: CGFloat) -> CGFloat { inset + bubble.width / 2 + pitch * position }
+}
+
+/// A glass bar with a bubble of glass that slides to the selected item. The bubble stretches as it leaves, stands a little
+/// out of the bar on its way, and magnifies what it passes over, which turns to the tint inside it, even halfway across a
+/// word. Click an item, or press and drag the bubble.
 struct BubbleBar<ID: Hashable>: View {
     let label: String
     let items: [BubbleBarItem<ID>]
+    var size = BubbleBarSize.words(pitch: 82)
+    /// False where the glass under it is drawn together with something it flows into.
+    var hasGlass = true
     @Binding var selection: ID
     @GestureState private var pointer: CGFloat?
+    @State private var trail = BubbleTrail()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let selected = items.firstIndex { $0.id == selection } ?? 0
         let position = pointer.map(slot(at:)) ?? CGFloat(selected)
-        BubbleTrack(items: items.map { .init(title: $0.title, symbol: $0.symbol, badge: $0.badge) },
-                    selected: selected, position: position, press: pointer == nil ? 0 : 1, lifts: !reduceMotion)
+        BubbleTrack(items: items.map { .init(title: $0.title, symbol: $0.symbol, colour: $0.colour, badge: $0.badge) }, size: size,
+                    from: trail.start(of: selected), selected: selected, position: position, press: pointer == nil ? 0 : 1, lifts: !reduceMotion)
             .animation(Mercury.Motion.bubble(reduceMotion: reduceMotion), value: position)
             .animation(Mercury.Motion.hover, value: pointer == nil)
-            .background { GlassPane(shape: Capsule()) }
+            .background { if hasGlass { GlassPane(shape: Capsule()) } }
             .contentShape(.capsule)
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .updating($pointer) { value, state, _ in state = value.location.x }
-                    .onEnded { value in selection = items[Int(slot(at: value.location.x).rounded())].id }
+                    // Away from the bar the bubble goes back, and letting go there changes nothing.
+                    .updating($pointer) { value, state, _ in state = isNear(value.location) ? value.location.x : nil }
+                    .onEnded { value in
+                        if isNear(value.location) { selection = items[Int(slot(at: value.location.x).rounded())].id }
+                    }
             )
             .modifier(FirstClick())
             .contentShape(.focusEffect, .capsule)
@@ -276,25 +359,31 @@ struct BubbleBar<ID: Hashable>: View {
                     }
                 }
                 .pickerStyle(.segmented).labelsHidden()
-                .frame(width: BubbleMetrics.width(items: items.count), height: BubbleMetrics.height)
+                .frame(width: size.width(items: items.count), height: size.height)
             }
     }
 
+    private func isNear(_ point: CGPoint) -> Bool { (-40...size.height + 40).contains(point.y) }
+
     /// The item position under a point: 0 is the first item’s centre, 1 the second’s, and so on.
     private func slot(at x: CGFloat) -> CGFloat {
-        let raw = (x - BubbleMetrics.inset - BubbleMetrics.bubbleWidth / 2) / BubbleMetrics.pitch
+        let raw = (x - size.centre(0)) / size.pitch
         return min(max(raw, 0), CGFloat(items.count - 1))
     }
 }
 
-private nonisolated enum BubbleMetrics {
-    static let height: CGFloat = 58
-    static let inset: CGFloat = 4
-    static let pitch: CGFloat = 84
-    static let bubbleWidth: CGFloat = 93   // a little wider than the pitch, so the bubble overlaps its neighbours
+/// Remembers where the bubble set out from. Not observed: it is asked while the bar is drawn.
+private final class BubbleTrail {
+    private var last: Int?
+    private var from = 0
 
-    static func width(items: Int) -> CGFloat { inset * 2 + bubbleWidth + pitch * CGFloat(items - 1) }
-    static func centre(_ position: CGFloat) -> CGFloat { inset + bubbleWidth / 2 + pitch * position }
+    func start(of selected: Int) -> Int {
+        if last != selected {
+            from = last ?? selected
+            last = selected
+        }
+        return from
+    }
 }
 
 /// Draws the bubble and both copies of the items from one animated position, so they can never drift apart.
@@ -302,15 +391,17 @@ private struct BubbleTrack: View, Animatable {
     struct Entry {
         let title: String
         let symbol: String
+        let colour: Color?
         let badge: Int
     }
 
     let items: [Entry]
+    let size: BubbleBarSize
+    let from: Int
     let selected: Int
     var position: CGFloat
     var press: CGFloat
     let lifts: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
 
     nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(position, press) }
@@ -318,63 +409,104 @@ private struct BubbleTrack: View, Animatable {
     }
 
     var body: some View {
-        // The bubble is lifted while it is pressed or on its way, and settles as it arrives.
-        let travel = min(1, abs(position - CGFloat(selected)) * 6)
-        let lift = lifts ? max(press, travel) : 0
-        let bubble = BubbleShape(centre: BubbleMetrics.centre(position), lift: lift)
+        let width = size.width(items: items.count), centre = size.centre(position)
+        // It rises as it leaves and settles as it arrives, and is longest in between.
+        let gone = abs(position - CGFloat(from)), left = abs(CGFloat(selected) - position)
+        let lift = lifts ? max(press, min(Self.ease(gone * 4), Self.ease(left * 4))) : 0
+        let stretch = lifts ? (1 - press) * min(Self.ease(gone * 2), Self.ease(left * 1.2)) : 0
+        let room = size.height + size.reach * 2 - size.bubble.height
+        let bubble = BubbleShape(centre: centre, width: size.bubble.width * (1 + 0.07 * lift + 0.22 * stretch),
+                                 height: size.bubble.height + room * lift * (1 - 0.4 * stretch))
         ZStack {
-            bubble.fill(Mercury.bubble)
-            row(accented: false, lift: 0)
+            row(accented: false)
                 .mask {
-                    Rectangle()
+                    Rectangle().padding(-size.reach * 2)
                         .overlay { bubble.blendMode(.destinationOut) }
                         .compositingGroup()
                 }
-            row(accented: true, lift: lift)
+            BubbleGlass(bubble: bubble, lift: lift)
+            row(accented: true)
+                .scaleEffect(1 + 0.15 * lift, anchor: UnitPoint(x: centre / width, y: 0.5))   // from the middle of the bubble, as a lens does
                 .mask { bubble }
         }
-        .frame(width: BubbleMetrics.width(items: items.count), height: BubbleMetrics.height)
+        .frame(width: width, height: size.height)
     }
 
-    private func row(accented: Bool, lift: CGFloat) -> some View {
+    private static func ease(_ value: CGFloat) -> CGFloat {
+        let x = min(max(value, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+
+    private func row(accented: Bool) -> some View {
         ZStack {
             ForEach(items.indices, id: \.self) { index in
-                BubbleBarLabel(entry: items[index], bounces: accented && lifts && index == selected)
-                    .scaleEffect(1 + 0.13 * lift)
-                    .position(x: BubbleMetrics.centre(CGFloat(index)), y: BubbleMetrics.height / 2)
+                BubbleLabel(entry: items[index], size: size, isAccented: accented, bounces: accented && lifts && index == selected)
+                    .position(x: size.centre(CGFloat(index)), y: size.height / 2)
             }
         }
-        // With Increase Contrast the bubble is bright enough to show the selection by itself, and the tint wouldn’t be readable on it.
-        .foregroundStyle(accented && contrast == .standard ? AnyShapeStyle(.tint) : AnyShapeStyle(Mercury.label))
     }
 }
 
-private struct BubbleBarLabel: View {
-    let entry: BubbleTrack.Entry
-    /// The icon bounces once when its item is selected. It is always drawn still with Reduce Motion.
-    let bounces: Bool
+/// The bubble itself, with light along its edge while it is off the bar.
+private struct BubbleGlass: View {
+    let bubble: BubbleShape
+    let lift: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlActiveState) private var activity
 
     var body: some View {
-        VStack(spacing: 2) {
-            Image(systemName: entry.symbol)
-                .font(.system(size: 18, weight: .medium))
-                .modifier(IconBounce(isActive: bounces))
-                .frame(height: 22)
-                .overlay(alignment: .topTrailing) {
-                    if entry.badge > 0 {
-                        Text(entry.badge.formatted())
-                            .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .background(Mercury.badge, in: .capsule)
-                            .fixedSize()
-                            .frame(width: 0, alignment: .leading)   // longer counts grow away from the icon
-                            .offset(x: -2, y: -5)
-                    }
+        ZStack {
+            if #available(macOS 26.0, *), !Mercury.drawsFrosted {
+                GeometryReader { area in
+                    Color.clear.frame(width: bubble.width, height: bubble.height)
+                        .glassEffect(.regular.tint(contrast == .increased ? .white.opacity(0.3) : Mercury.deep.opacity(0.66)).interactive(), in: .capsule)
+                        .position(x: bubble.centre, y: area.size.height / 2)
                 }
-            Text(entry.title).font(.system(size: 10.5, weight: .semibold))
+                // macOS takes the colour out of the glass in a window behind others.
+                if activity == .inactive, contrast == .standard { bubble.fill(Mercury.deep.opacity(0.8)) }
+            } else {
+                bubble.fill(Mercury.bubble)
+            }
+            bubble.stroke(LinearGradient(colors: [Mercury.accent.opacity(0.75), Mercury.accent.opacity(0.1), Mercury.accent.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .opacity(0.35 + 0.65 * lift)
         }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct BubbleLabel: View {
+    let entry: BubbleTrack.Entry
+    let size: BubbleBarSize
+    let isAccented: Bool
+    /// The icon bounces once when its item is selected. It is always drawn still with Reduce Motion.
+    let bounces: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        // With Increase Contrast the bubble is bright enough to show the selection by itself, and the tint wouldn’t be readable on it.
+        let words = entry.colour != nil ? (isAccented ? Mercury.label : Mercury.label.opacity(0.72))
+            : isAccented && contrast == .standard ? Mercury.accent : Mercury.label
+        VStack(spacing: 2) {
+            if let symbolSize = size.symbolSize {
+                Image(systemName: entry.symbol).font(.system(size: symbolSize, weight: .medium))
+                    .foregroundStyle(entry.colour ?? words)
+                    .brightness(entry.colour != nil && isAccented ? 0.14 : 0)   // lighter on the deep blue
+                    .modifier(IconBounce(isActive: bounces))
+                    .frame(height: symbolSize + 5)
+                    .overlay(alignment: .topTrailing) { if entry.badge > 0 { badge } }
+            }
+            Text(entry.title).font(.system(size: size.textSize, weight: .semibold)).foregroundStyle(words).lineLimit(1).fixedSize()
+        }
+    }
+
+    private var badge: some View {
+        Text(entry.badge.formatted())
+            .font(.system(size: 10.5, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+            .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17)
+            .background(Mercury.badge, in: .capsule)
+            .fixedSize()
+            .frame(width: 0, alignment: .leading)   // longer counts grow away from the icon
+            .offset(x: -2, y: -5)
     }
 }
 
@@ -393,165 +525,80 @@ private struct IconBounce: ViewModifier {
     }
 }
 
-/// A capsule that can sit anywhere along the bar and grows about 5% while lifted.
+/// A capsule that can sit anywhere along the bar.
 private nonisolated struct BubbleShape: Shape {
     let centre: CGFloat
-    let lift: CGFloat
+    let width: CGFloat
+    let height: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        let width = BubbleMetrics.bubbleWidth * (1 + 0.05 * lift)
-        let height = (BubbleMetrics.height - BubbleMetrics.inset * 2) * (1 + 0.055 * lift)
-        return Path(roundedRect: CGRect(x: centre - width / 2, y: rect.midY - height / 2, width: width, height: height),
-                    cornerRadius: height / 2, style: .continuous)
+        Path(roundedRect: CGRect(x: centre - width / 2, y: rect.midY - height / 2, width: width, height: height),
+             cornerRadius: height / 2, style: .continuous)
     }
 }
 
-// MARK: - Cards and rows
+// MARK: - Colour
 
-/// A card of rows, with an optional heading above it and explanation below it. Put `RowSeparator`s between the rows.
-struct CardSection<Content: View>: View {
-    var title: String?
-    var footer: String?
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if let title {
-                Text(title).font(.system(size: 13, weight: .medium)).textCase(.uppercase)
-                    .foregroundStyle(Mercury.caption).padding(.horizontal, 16)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            VStack(spacing: 0) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background { Mercury.card }
-                .clipShape(.rect(cornerRadius: Mercury.cardRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Mercury.cardRadius, style: .continuous).strokeBorder(Mercury.cardEdge).allowsHitTesting(false)
-                }
-            if let footer {
-                Text(footer).font(.system(size: 13)).foregroundStyle(Mercury.caption)
-                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
-            }
-        }
-    }
+/// The colours of small icons: kinds of file, and the pages of the settings. Softer than the system's, which glare on black.
+enum Hue {
+    static let blue = Color(.rgb(70, 134, 224))
+    static let teal = Color(.rgb(58, 152, 168))
+    static let purple = Color(.rgb(146, 108, 212))
+    static let pink = Color(.rgb(212, 92, 124))
+    static let brown = Color(.rgb(160, 130, 96))
+    static let gray = Color(.rgb(122, 125, 134))
+    static let orange = Color(.rgb(220, 142, 68))
+    static let yellow = Color(.rgb(222, 182, 78))
+    static let red = Color(.rgb(212, 92, 86))
+    static let green = Color(.rgb(84, 168, 104))
+    static let indigo = Color(.rgb(104, 110, 208))
 }
 
-/// The line between two rows. It starts under the text: 16 for plain rows, 56 after an icon tile, 58 after an item’s icon.
-struct RowSeparator: View {
-    var leading: CGFloat = 16
-
-    var body: some View {
-        Mercury.separator.frame(height: 1).padding(.leading, leading).padding(.trailing, 16)
-    }
-}
-
-/// A white symbol on a small coloured square, for the start of a row.
+/// A white symbol on a small coloured square.
 struct IconTile: View {
     let symbol: String
     let colour: Color
+    var size: CGFloat = 22
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(colour.gradient, in: .rect(cornerRadius: 7, style: .continuous))
+        Image(systemName: symbol).symbolVariant(.fill)
+            .font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(colour.gradient, in: .rect(cornerRadius: size * 0.27, style: .continuous))
             .accessibilityHidden(true)
     }
 }
 
-/// A whole-row button that darkens while it is pressed.
-struct RowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: Mercury.rowHeight, alignment: .leading)
-            .padding(.horizontal, 16)
-            .background { configuration.isPressed ? Mercury.rowPressed : Color.clear }
-            .contentShape(.rect)
-            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 18, style: .continuous).inset(by: 4))   // inside the card, which clips
-    }
-}
-
-/// The page’s main action, as a row in the tint: “Add Photos…”.
-struct ActionRow: View {
-    let title: String
-    var symbol = "plus.circle"
-    let action: () -> Void
-
+/// A trace of the accent at the top of a page, which runs up behind the toolbar. It is there for the glass, which is flat
+/// over plain black.
+struct PageGlow: View {
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 19)).frame(width: 28)
-                Text(title).font(.system(size: 16, weight: .medium))
-            }
-            .foregroundStyle(.tint)
+        ZStack {
+            LinearGradient(colors: [Mercury.glow.opacity(0.17), Mercury.glow.opacity(0)], startPoint: .top, endPoint: .bottom)
+            EllipticalGradient(colors: [Mercury.glow.opacity(0.18), Mercury.glow.opacity(0)], center: UnitPoint(x: 0.32, y: 0), endRadiusFraction: 0.9)
         }
-        .buttonStyle(RowButtonStyle())
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-/// A title with an icon tile before it and a value after it.
-struct ValueRow: View {
-    let title: String
-    let value: String
-    let symbol: String
-    let colour: Color
-
+/// The same at the foot of it, behind the floating bar, over a fade that keeps the words of a row from running into those
+/// on the bar.
+struct FootGlow: View {
     var body: some View {
-        HStack(spacing: 12) {
-            IconTile(symbol: symbol, colour: colour)
-            Text(title).font(.system(size: 16, weight: .medium))
-            Spacer()
-            Text(value).font(.system(size: 16)).foregroundStyle(Mercury.caption)
+        ZStack(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: Mercury.page.opacity(0), location: 0), .init(color: Mercury.page.opacity(0.72), location: 0.7),
+                                   .init(color: Mercury.page.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom)
+            // It ends before the edges of its frame, so that they can't be seen.
+            EllipticalGradient(stops: [.init(color: Mercury.glow.opacity(0.26), location: 0), .init(color: Mercury.glow.opacity(0.1), location: 0.5),
+                                       .init(color: Mercury.glow.opacity(0), location: 1)], center: .center, endRadiusFraction: 0.5)
+                .frame(width: 860, height: 208).offset(y: 104).frame(height: 104, alignment: .bottom)
         }
-        .padding(.vertical, 8).padding(.horizontal, 16)
-        .frame(minHeight: Mercury.rowHeight)
-        .accessibilityElement(children: .combine)
+        .frame(height: 104)
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-/// A row with a checkmark, for choosing one of a few options. The choice applies at once.
-struct ChoiceRow: View {
-    let title: String
-    let isSelected: Bool
-    let select: () -> Void
-
-    var body: some View {
-        Button(action: select) {
-            HStack {
-                Text(title).font(.system(size: 16, weight: .medium))
-                Spacer()
-                Image(systemName: "checkmark")
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.tint)
-                    .opacity(isSelected ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
-        }
-        .buttonStyle(RowButtonStyle())
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-/// A row with a switch. Name the thing, not the action: “Use mobile data”.
-struct SwitchRow: View {
-    let title: String
-    var symbol: String?
-    var colour = Color.gray
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            HStack(spacing: 12) {
-                if let symbol { IconTile(symbol: symbol, colour: colour) }
-                Text(title).font(.system(size: 16, weight: .medium))
-                Spacer()
-            }
-        }
-        .toggleStyle(.switch).tint(.green)
-        .padding(.vertical, 8).padding(.horizontal, 16)
-        .frame(minHeight: Mercury.rowHeight)
-    }
-}
+// MARK: - Items
 
 /// What an item is doing. It decides the mark on the item’s icon.
 enum ItemStatus: Equatable {
@@ -572,44 +619,42 @@ enum ItemStatus: Equatable {
     }
 }
 
-/// A two-line row for something with a state. The mark on the icon and the second line always say the same thing.
-/// Between rows in a `ForEach`, add `.transition(ItemRow.transition(index:reduceMotion:))` and change the list in
-/// `withAnimation(Mercury.Motion.structure(…))`.
+/// A two-line row for something with a state, in the menu bar panel. The mark on the tile and the second line always say
+/// the same thing. Between rows in a `ForEach`, add `.transition(ItemRow.transition(index:reduceMotion:))`.
 struct ItemRow: View {
-    let icon: NSImage
+    let symbol: String
+    let colour: Color
     let title: String
     let detail: String
     let status: ItemStatus
-    /// The one small button at the end: cancel while it works, show once it is done.
+    /// The one small button at the end: pause while it works, show once it is done.
     var actionTitle: String?
     var actionSymbol = "xmark.circle.fill"
     var action: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit().frame(width: 30, height: 32)
-                .contentTransition(.identity)   // a new copy of the same icon would cross-fade, and blink
+        HStack(spacing: 10) {
+            IconTile(symbol: symbol, colour: colour, size: 28)
                 .overlay(alignment: .bottomTrailing) {
                     if let mark = status.mark {
                         Image(systemName: mark.symbol)
                             .symbolRenderingMode(.palette).foregroundStyle(.white, mark.colour)
-                            .font(.system(size: 13, weight: .semibold))
-                            .offset(x: 4, y: 3)
+                            .font(.system(size: 11, weight: .semibold))
+                            .offset(x: 3, y: 2)
                             .modifier(MarkEntrance())
                     }
                 }
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1).truncationMode(.middle).help(title)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
                 Text(detail)
-                    .font(.system(size: 13).monospacedDigit())
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(status == .failed ? Mercury.danger : Mercury.caption)
                     .contentTransition(isWorking ? .identity : .numericText())
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
                     .animation(isWorking ? nil : Mercury.Motion.tick, value: detail)
             }
-            .layoutPriority(1)   // or the spacer takes half the room, and names are cut short in a narrow window
+            .layoutPriority(1)   // or the spacer takes half the room, and names are cut short
             .accessibilityElement(children: .combine)
             Spacer(minLength: 6)
             if case .working(let progress) = status {
@@ -625,7 +670,7 @@ struct ItemRow: View {
                 .transition(AccessoryTransition(reduceMotion: reduceMotion))
             }
         }
-        .padding(.vertical, 9).padding(.horizontal, 16)
+        .padding(.vertical, 6).padding(.horizontal, 10)
         .animation(Mercury.Motion.settle(reduceMotion: reduceMotion), value: isWorking ? .working(nil) : status)
     }
 
@@ -697,188 +742,7 @@ private struct MarkEntrance: ViewModifier {
     }
 }
 
-// MARK: - Pages
-
-/// A scrolling page under a large icon and name that shrink into the title. It comes to rest with the header open or
-/// collapsed, never in between. For a page with a plain title, use `PlainPage`.
-struct HeaderPage<Content: View>: View {
-    let icon: NSImage
-    let title: String
-    let status: String
-    var column = PageColumn()
-    @ViewBuilder let content: () -> Content
-    @StateObject private var scroll = ScrollOffset()
-
-    var body: some View {
-        GeometryReader { area in
-            ScrollView {
-                HeaderRoom(visible: area.size.height) {
-                    // The room for the floating bar isn’t a content margin, because rows inside a margin can’t be clicked.
-                    VStack(alignment: .leading, spacing: 26) { content() }
-                        .padding(.top, CollapsingHeader.height).padding(.bottom, Mercury.bottomBar)
-                        .padding(.leading, column.leading).padding(.trailing, column.trailing)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background { ScrollProbe { scroll.y = $0 } }
-                }
-            }
-            .scrollTargetBehavior(HeaderSnap())
-            .scrollIndicators(.never)
-            .modifier(ScrollTracking { scroll.y = $0 })
-        }
-        .overlay { EdgeFades() }
-        .overlay { CollapsingHeader(icon: icon, title: title, status: status, scroll: scroll.y, shift: column.titleShift) }
-        .foregroundStyle(Mercury.label)
-    }
-}
-
-/// Reports how far a page has scrolled.
-private struct ScrollTracking: ViewModifier {
-    let report: (CGFloat) -> Void
-
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in report(offset) }
-        } else {
-            content.coordinateSpace(name: ScrollProbe.space)
-        }
-    }
-}
-
-/// The same on macOS 14, from behind the page’s content.
-private struct ScrollProbe: View {
-    static let space = "mercury.page"
-    let report: (CGFloat) -> Void
-
-    var body: some View {
-        if #unavailable(macOS 15.0) {
-            GeometryReader { proxy in
-                Color.clear.onChange(of: proxy.frame(in: .named(Self.space)).minY, initial: true) { _, y in report(-y) }
-            }
-        }
-    }
-}
-
-@MainActor private final class ScrollOffset: ObservableObject {
-    @Published var y: CGFloat = 0
-}
-
-/// Where a page sits when several stand side by side: its side margins, and how far its title moves to stay in the
-/// middle of the window.
-struct PageColumn {
-    var leading = Mercury.margin
-    var trailing = Mercury.margin
-    var titleShift: CGFloat = 0
-}
-
-/// A scrolling page with a plain title, such as Settings. Columns beside a page have no title.
-struct PlainPage<Content: View>: View {
-    var title = ""
-    var column = PageColumn()
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) { content() }
-                .padding(.top, Mercury.topBar + 20).padding(.bottom, Mercury.bottomBar)
-                .padding(.leading, column.leading).padding(.trailing, column.trailing)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollIndicators(.never)
-        .overlay { EdgeFades() }
-        .overlay(alignment: .top) {
-            if !title.isEmpty {
-                Text(title).font(.system(size: 15, weight: .bold)).frame(height: Mercury.topBar).accessibilityAddTraits(.isHeader)
-                    .offset(x: column.titleShift).allowsHitTesting(false)
-            }
-        }
-        .foregroundStyle(Mercury.label)
-    }
-}
-
-/// The large icon, name and status line of a `HeaderPage`.
-private struct CollapsingHeader: View {
-    static let height: CGFloat = 204
-    private nonisolated static let nameStart: CGFloat = 130
-    private nonisolated static let nameEnd: CGFloat = Mercury.topBar / 2
-    /// How far the page scrolls while the header collapses.
-    nonisolated static let collapse: CGFloat = nameStart - nameEnd
-
-    let icon: NSImage
-    let title: String
-    let status: String
-    let scroll: CGFloat
-    var shift: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let progress = min(max(scroll / Self.collapse, 0), 1)
-        let pull = max(-scroll, 0)
-        let up = max(scroll, 0)
-        GeometryReader { area in
-            let middle = area.size.width / 2 + shift
-            Image(nsImage: icon)
-                .resizable().frame(width: 102, height: 102)   // an app icon, with its transparent border
-                .scaleEffect(reduceMotion ? 1 : 1 - 0.5 * progress)
-                .blur(radius: reduceMotion ? 0 : 9 * progress)
-                .opacity(1 - min(1, 1.2 * progress))
-                .position(x: middle, y: 62 + pull - (reduceMotion ? up : up * 0.62))
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.system(size: 26, weight: .bold))
-                .scaleEffect(1 - 0.42 * progress)
-                .position(x: middle, y: max(Self.nameStart - scroll, Self.nameEnd))
-                .accessibilityAddTraits(.isHeader)
-            Text(status)
-                .font(.system(size: 15)).monospacedDigit()
-                .foregroundStyle(Mercury.caption)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: max(0, area.size.width - 2 * abs(shift) - 2 * Mercury.margin))   // clear of the columns beside it
-                .opacity(1 - min(1, 1.8 * progress))
-                .position(x: middle, y: 155 - scroll)
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// Gives a page that only just scrolls enough room for its header to collapse all the way.
-private struct HeaderRoom: Layout {
-    let visible: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        var size = subviews[0].sizeThatFits(proposal)
-        if size.height > visible { size.height = max(size.height, visible + CollapsingHeader.collapse) }
-        return size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
-    }
-}
-
-private struct HeaderSnap: ScrollTargetBehavior {
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        let span = CollapsingHeader.collapse
-        let y = target.rect.minY
-        guard y > 0, y < span, context.contentSize.height - context.containerSize.height >= span else { return }
-        target.rect.origin.y = y >= context.originalTarget.rect.minY ? span : 0
-    }
-}
-
-/// Rows fade into the page behind the title and behind the floating bar.
-private struct EdgeFades: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            LinearGradient(stops: [.init(color: Mercury.page, location: 0.4), .init(color: Mercury.page.opacity(0.9), location: 0.62),
-                                   .init(color: Mercury.page.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 80)
-            Spacer()
-            LinearGradient(colors: [Mercury.page.opacity(0), Mercury.page.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 84)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
+// MARK: - Pages and windows
 
 extension View {
     /// Keeps a page alive, with its scroll position, while another one is shown. Put every page in one `ZStack`.
@@ -886,28 +750,6 @@ extension View {
         opacity(isShown ? 1 : 0)
             .disabled(!isShown).allowsHitTesting(isShown)
             .animation(Mercury.Motion.page, value: isShown)
-    }
-
-    /// The floating controls around the pages: the bar at the bottom, and glass buttons at the top.
-    func mercuryChrome(bar: some View, leading: some View = EmptyView(), actions: some View) -> some View {
-        overlay(alignment: .top) {
-            HStack { leading; Spacer(); actions }
-                .padding(.horizontal, Mercury.margin)
-                .frame(height: Mercury.topBar)
-                .modifier(WindowDragStrip())
-        }
-        .overlay(alignment: .bottom) { bar.padding(.bottom, 16) }
-        .background { Mercury.page }
-    }
-
-    /// The window around the pages: the floating controls, and a top strip that drags the window. Apply it to the
-    /// `ZStack` of pages, as the last modifier but `.tint`.
-    func mercuryWindow(bar: some View, actions: some View) -> some View {
-        mercuryChrome(bar: bar, actions: actions)
-            .background { WindowPreparer() }
-            .ignoresSafeArea()
-            .windowEdge()
-            .modifier(NoTitleBar())
     }
 }
 
@@ -937,53 +779,4 @@ private struct WindowEdge: ViewModifier {
 
 extension View {
     func windowEdge() -> some View { modifier(WindowEdge()) }
-}
-
-private struct WindowDragStrip: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
-        } else {
-            content
-        }
-    }
-}
-
-/// Or SwiftUI lays its title bar over the glass buttons.
-private struct NoTitleBar: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.toolbar(removing: .title).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        } else {
-            content
-        }
-    }
-}
-
-/// Lets the page fill the whole window, and lines the window buttons up with the round glass buttons.
-private struct WindowPreparer: NSViewRepresentable {
-    final class Probe: NSView {
-        private var observers: [NSObjectProtocol] = []
-
-        override func viewDidMoveToWindow() {
-            observers.forEach(NotificationCenter.default.removeObserver)
-            observers = []
-            guard let window else { return }
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.styleMask.insert(.fullSizeContentView)
-            window.toolbar = NSToolbar(identifier: "Mercury")
-            window.toolbarStyle = .unified
-            // In full screen macOS would draw that toolbar over the buttons, so it steps aside there.
-            for (name, isVisible) in [(NSWindow.willEnterFullScreenNotification, false), (NSWindow.didExitFullScreenNotification, true)] {
-                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
-                    MainActor.assumeIsolated { window?.toolbar?.isVisible = isVisible }
-                })
-            }
-            if #unavailable(macOS 15.0) { window.isMovableByWindowBackground = true }
-        }
-    }
-
-    func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) {}
 }

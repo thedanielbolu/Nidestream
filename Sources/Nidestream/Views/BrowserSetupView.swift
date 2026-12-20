@@ -85,28 +85,38 @@ struct BrowserSetupView: View {
 
     var body: some View {
         let browsers = KnownBrowser.installed
-        DialogPage(width: 560, scrolls: true) {
-            CardSection(footer: notice ?? "Add the Nidestream extension once, and downloads you start in the browser come here by themselves.") {
-                if browsers.isEmpty { NoteRow(text: "No supported browser found in Applications.") }
+        DialogPage(width: 540, scrolls: true) {
+            CardBox(title: "Your browsers", note: notice ?? "Add the Nidestream extension once, and downloads you start in the browser come here by themselves.") {
+                if browsers.isEmpty { CardPadding { Note("No supported browser found in Applications.") } }
                 ForEach(browsers) { browser in
                     row(browser)
-                    if browser.id != browsers.last?.id { RowSeparator(leading: 58) }
+                    if browser.id != browsers.last?.id { CardLine() }
                 }
             }
-            CardSection(title: "Chrome, Brave, Edge, Vivaldi, Opera") {
-                step(1, "Click the arrow beside the browser. Its extensions page opens.")
-                step(2, "Turn on **Developer mode** at the top right of that page.")
-                step(3, "Drag the **BrowserExtension** folder from Finder onto the page, or click **Load unpacked** and choose it.")
+            CardBox(title: "Chrome, Brave, Edge, Vivaldi, Opera") {
+                CardPadding {
+                    step(1, "Click Open beside the browser. Its extensions page opens.")
+                    step(2, "Turn on **Developer mode** at the top right of that page.")
+                    step(3, "Drag the **BrowserExtension** folder from Finder onto the page, or click **Load unpacked** and choose it.")
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Note("Arc and other Chromium browsers work too: paste this address in the address bar, then follow steps 2 and 3.")
+                        Button("Copy chrome://extensions") { copy("chrome://extensions") }
+                    }
+                }
             }
-            CardSection(footer: "Arc and other Chromium browsers work too: paste this in the address bar, then follow steps 2 and 3.") {
-                PlainRow(title: "Copy chrome://extensions") { copy("chrome://extensions") }
+            CardBox(title: "Firefox", note: "Firefox removes temporary add-ons when it quits.") {
+                CardPadding {
+                    step(1, "Click Open beside Firefox, then **Load Temporary Add-on…**")
+                    step(2, "Choose **manifest.json** in the BrowserExtension folder.")
+                }
             }
-            CardSection(title: "Firefox", footer: "Firefox removes temporary add-ons when it quits.") {
-                step(1, "Click the arrow beside Firefox, then **Load Temporary Add-on…**")
-                step(2, "Choose **manifest.json** in the BrowserExtension folder.")
-            }
-            CardSection(title: "Safari", footer: "Safari can’t use the extension yet. Copy a download link and Nidestream offers to take it, or save this bookmark and click it on a file’s page.") {
-                PlainRow(title: "Copy the Safari Bookmark") { copy("javascript:location.href='nidestream://add?url='+encodeURIComponent(location.href)") }
+            CardBox(title: "Safari") {
+                CardPadding {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Note("Safari can’t use the extension yet. Copy a download link and Nidestream offers to take it, or save this bookmark and click it on a file’s page.")
+                        Button("Copy Bookmark") { copy("javascript:location.href='nidestream://add?url='+encodeURIComponent(location.href)") }
+                    }
+                }
             }
         } buttons: {
             Button("Show Folder") { revealFolder() }
@@ -116,16 +126,22 @@ struct BrowserSetupView: View {
             }
             .help("In the Load unpacked window, press ⇧⌘G and paste")
             Spacer()
-            Button("Done", action: close).buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
+            Button("Done", action: close).buttonStyle(PillButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
         }
     }
 
     private func row(_ browser: KnownBrowser) -> some View {
         let seen = status.lastSeen[browser.id]
-        return ItemRow(icon: browser.appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSImage(), title: browser.appName,
-                       detail: seen.map { "Connected · \($0.formatted(.relative(presentation: .named)))" } ?? "Not connected yet",
-                       status: seen == nil ? .waiting : .done,
-                       actionTitle: "Open Extensions Page", actionSymbol: "arrow.up.forward.circle.fill") { open(browser) }
+        return HStack(spacing: 10) {
+            Image(nsImage: browser.appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSImage()).resizable().frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+            Text(browser.appName).font(.system(size: 13))
+            Spacer(minLength: 8)
+            if seen != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true) }
+            Text(seen.map { "Connected \($0.formatted(.relative(presentation: .named)))" } ?? "Not connected").font(.system(size: 12)).foregroundStyle(Mercury.caption)
+            Button("Open") { open(browser) }.help("Open its extensions page").accessibilityLabel("Open the extensions page of \(browser.appName)")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     private func open(_ browser: KnownBrowser) {
@@ -150,7 +166,6 @@ struct BrowserSetupView: View {
             Text(text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 9).padding(.horizontal, 16)
     }
 
     private func revealFolder() {

@@ -66,61 +66,68 @@ struct AddDownloadView: View {
     }
 
     var body: some View {
-        DialogPage(width: 520) {
-            DialogHeader(icon: IconCache.icon(for: fileName.isEmpty ? "file" : fileName), title: fileName.isEmpty ? "New Download" : fileName) { summary }
+        DialogPage(width: 500) {
+            DialogHeader(symbol: SettingsStore.shared.prefs.categories.first { $0.id == categoryID }?.symbol ?? "doc", colour: FileCategory.colour(of: categoryID),
+                         title: fileName.isEmpty ? "New Download" : fileName) { summary }
             if let match {
-                CardSection {
-                    NoteRow(text: "You already have \(Int(match.progress * 100))% of “\(match.record.fileName)” (\(Fmt.bytes(match.record.receivedBytes)) of \(Fmt.bytes(match.record.totalBytes))). This link can carry on from there.")
-                }
+                Note("You already have \(Int(match.progress * 100))% of “\(match.record.fileName)” (\(Fmt.bytes(match.receivedBytes)) of \(Fmt.bytes(match.record.totalBytes))). This link can carry on from there.")
             } else if let url, let existing = DownloadManager.shared.existingDownload(for: url) {
-                CardSection { NoteRow(text: "This link is already in your list (\(existing.statusText.lowercased())).") }
+                Note("This link is already in your list (\(existing.statusText.lowercased())).")
             }
-            CardSection {
-                FieldRow(title: "Address", prompt: "https://example.com/file.zip", text: $address)
-                RowSeparator()
-                FieldRow(title: "Name", text: Binding(get: { fileName }, set: { fileName = $0; nameEdited = true }))
-                RowSeparator()
-                PickerRow(title: "Category", selection: Binding(get: { categoryID }, set: { newValue in
-                    categoryID = newValue
-                    categoryEdited = true
-                    if !directoryEdited { directory = DownloadManager.shared.folder(for: newValue) }
-                })) {
-                    ForEach(SettingsStore.shared.prefs.categories) { Text($0.name).tag($0.id) }
+            DialogForm {
+                FormLine("Address") { BoxField(title: "Address", prompt: "https://example.com/file.zip", text: $address) }
+                FormLine("Name") { BoxField(title: "Name", text: Binding(get: { fileName }, set: { fileName = $0; nameEdited = true })) }
+                FormLine("Category") {
+                    Picker("Category", selection: Binding(get: { categoryID }, set: { newValue in
+                        categoryID = newValue
+                        categoryEdited = true
+                        if !directoryEdited { directory = DownloadManager.shared.folder(for: newValue) }
+                    })) {
+                        ForEach(SettingsStore.shared.prefs.categories) { Text($0.name).tag($0.id) }
+                    }
+                    .labelsHidden().fixedSize()
                 }
-                RowSeparator()
-                OpenRow(title: "Save to", value: directory.path.abbreviatingHome, action: chooseFolder)
-                if let master, !master.variants.isEmpty {
-                    RowSeparator()
-                    PickerRow(title: "Quality", selection: $variant) {
-                        ForEach(master.variants.sorted { $0.bandwidth > $1.bandwidth }) { Text($0.label).tag(Optional($0.url)) }
+                FormLine("Save to") {
+                    FolderField(path: directory.path) {
+                        guard let chosen = FolderField.ask(startingAt: directory) else { return }
+                        directory = chosen
+                        directoryEdited = true
                     }
                 }
-            }
-            if showAdvanced {
-                CardSection(title: "More options") {
-                    StepperRow(title: "Connections", value: $connections, range: 1...32)
-                    RowSeparator()
-                    FieldRow(title: "Speed limit (KB/s)", prompt: "No limit", text: $speedLimit)
-                    RowSeparator()
-                    FieldRow(title: "Referrer", text: $referrer)
-                    RowSeparator()
-                    FieldRow(title: "Username", text: $username)
-                    RowSeparator()
-                    FieldRow(title: "Password", text: $password, isSecure: true)
+                if let master, !master.variants.isEmpty {
+                    FormLine("Quality") {
+                        Picker("Quality", selection: $variant) {
+                            ForEach(master.variants.sorted { $0.bandwidth > $1.bandwidth }) { Text($0.label).tag(Optional($0.url)) }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
                 }
-            } else {
-                CardSection { OpenRow(title: "More Options") { showAdvanced = true } }
+                if showAdvanced {
+                    FormLine("Connections") { StepField(title: "Connections", value: $connections, range: 1...32) }
+                    FormLine("Speed limit") {
+                        HStack(spacing: 6) {
+                            BoxField(title: "Speed limit in KB per second", prompt: "None", text: $speedLimit).frame(width: 76)
+                            Text("KB/s").foregroundStyle(Mercury.caption)
+                        }
+                    }
+                    FormLine("Referrer") { BoxField(title: "Referrer", text: $referrer) }
+                    FormLine("Username") { BoxField(title: "Username", text: $username) }
+                    FormLine("Password") { BoxField(title: "Password", text: $password, isSecure: true) }
+                } else {
+                    FormLine("") { Button("More Options") { showAdvanced = true } }
+                }
             }
+            .buttonStyle(PillButtonStyle())
         } buttons: {
-            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             Spacer()
-            Button("Download Later") { submit(start: false) }.disabled(url == nil)
+            Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+            Button("Add to Queue") { submit(start: false) }.disabled(url == nil)
             Button(match == nil ? "Download" : "Download Again") { submit(start: true) }
-                .buttonStyle(GlassButtonStyle(isMain: match == nil)).keyboardShortcut(match == nil ? .defaultAction : nil)
+                .buttonStyle(PillButtonStyle(isMain: match == nil)).keyboardShortcut(match == nil ? .defaultAction : nil)
                 .disabled(url == nil)
             if let match {
                 Button("Continue") { continueExisting(match) }
-                    .buttonStyle(GlassButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
+                    .buttonStyle(PillButtonStyle(isMain: true)).keyboardShortcut(.defaultAction)
             }
         }
         .task(id: address) { await check() }
@@ -200,19 +207,6 @@ struct AddDownloadView: View {
               let text = String(data: data, encoding: .utf8),
               case .master(let master)? = try? HLSParser.parse(text, baseURL: response.url ?? url) else { return nil }
         return master
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = directory
-        panel.prompt = "Choose"
-        if panel.runModal() == .OK, let chosen = panel.url {
-            directory = chosen
-            directoryEdited = true
-        }
     }
 
     private func continueExisting(_ item: DownloadItem) {

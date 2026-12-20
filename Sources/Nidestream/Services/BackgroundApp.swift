@@ -7,6 +7,7 @@ import ServiceManagement
 enum BackgroundApp {
     /// Shows the Dock icon, the app's menus and its place in ⌘-Tab while a window is open.
     static func start() {
+        Task { await lookUpLoginItem() }
         let names = [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification,
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification]
         for name in names {
@@ -39,12 +40,27 @@ enum BackgroundApp {
 
     // MARK: - Open at login
 
-    static var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
-    static var loginNeedsApproval: Bool { SMAppService.mainApp.status == .requiresApproval }
+    enum LoginItem { case off, on, waiting }
+
+    /// As it was at the last look.
+    private(set) static var loginItem = LoginItem.off
+
+    /// macOS takes its time to answer, so it is asked in the background.
+    static func lookUpLoginItem() async {
+        loginItem = await Task.detached {
+            switch SMAppService.mainApp.status {
+            case .enabled: return .on
+            case .requiresApproval: return .waiting
+            default: return .off
+            }
+        }.value
+    }
 
     static func setOpensAtLogin(_ on: Bool) {
+        guard !UIRender.isPreview else { return }
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginItem = on ? .on : .off   // until the next look, so that flipping it straight back isn't missed
         } catch {
             NSLog("Nidestream: couldn't change the login item: \(error.localizedDescription)")
         }

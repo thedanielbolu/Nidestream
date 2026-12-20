@@ -14,13 +14,13 @@ Built with Swift, SwiftUI and AppKit. No third-party dependencies.
 | Error recovery | Per-connection retries with backoff. Detects servers that limit connections (403/429/503) and backs off to what they allow. Falls back to a single stream when ranges aren't supported. |
 | Browser integration | Extension for Chrome, Edge, Brave, Arc, Vivaldi, Opera and Firefox (tested in Chrome 155, Brave 156 and Firefox 158): takes over downloads of chosen file types (with cookies, referrer and user agent), adds "Download with Nidestream", "Download selected links" and "Download all links" menus. |
 | Video grabber | The extension detects video/audio files and HLS (`.m3u8`) streams as pages play them, shows them in its popup and puts a "Download video" button over large videos. HLS streams (including AES-128 encrypted ones) are downloaded segment by segment, with quality selection, and remuxed to MP4 with FFmpeg if it's installed. |
-| Queue and scheduler | "Download Later" puts files in the main queue. Start/stop the queue at set times on chosen days, limit how many files download at once, then quit, sleep or shut down when it's done. |
+| Queue and scheduler | "Add to Queue" puts files in the queue, and you can drag them into another order. Start/stop the queue at set times on chosen days, limit how many files download at once, then quit, sleep or shut down when it's done. |
 | Speed limiter | Global limit (Settings, menu bar, ⌥⌘L) plus optional per-file limits. |
 | Categories | Compressed, Documents, Music, Programs, Video and General, each with editable extensions and its own save folder. |
 | Clipboard monitoring | Copy a link to a downloadable file and Nidestream offers to download it. |
 | Batch download | `https://site/img*.jpg` with `*` from 1 to 100 (zero-padded) or a to z. |
 | Site grabber | Crawl a site to a chosen depth and pick which of the files found to download. |
-| Authentication, proxies | Basic/Digest/NTLM logins (passwords in the Keychain), per-download or per-site. HTTP and SOCKS proxies, or the system setting. |
+| Authentication, proxies | Basic/Digest/NTLM logins for a download (passwords in the Keychain). HTTP and SOCKS proxies, or the system setting. |
 | Drag and drop, import/export | Drop links on the window. Import links from a text file, export selected links. |
 | Command line | `Nidestream --download <url> [--out <folder>] [--connections <n>] [--limit <KB/s>]`, and `open "nidestream://add?url=…"` (add `&silent=1` to skip the dialog). |
 | Virus check after download | Finished files get the macOS quarantine flag and "Where from" metadata, like Safari downloads, so Gatekeeper and XProtect check them when opened. |
@@ -49,13 +49,13 @@ which is fine for your own Mac. To distribute it, sign it with a Developer ID an
 ## Install the browser extension
 
 Nidestream opens **Connect Your Browsers** on launch until a browser has connected (also under
-**Settings → Browsers → Connected**). It lists your installed browsers, shows which ones are
+**Settings → Browsers → Connect Browsers…**). It lists your installed browsers, shows which ones are
 connected, and opens each browser's extensions page for you.
 
-1. **Chrome, Edge, Brave, Vivaldi, Opera:** click the arrow beside the browser, turn on **Developer mode**,
+1. **Chrome, Edge, Brave, Vivaldi, Opera:** click **Open** beside the browser, turn on **Developer mode**,
    then drag the **BrowserExtension** folder from the Finder window onto the page (or click
    **Load unpacked** and choose `~/Library/Application Support/Nidestream/BrowserExtension`).
-2. **Firefox:** click the arrow beside it, then **Load Temporary Add-on…** and choose `manifest.json`
+2. **Firefox:** click **Open** beside it, then **Load Temporary Add-on…** and choose `manifest.json`
    in that folder. Temporary add-ons are removed when Firefox quits. For a permanent install, sign the
    extension at addons.mozilla.org.
 
@@ -63,7 +63,7 @@ To publish the extension on the Chrome Web Store and Firefox Add-ons, see
 [docs/store/PUBLISHING.md](docs/store/PUBLISHING.md): `scripts/package-extensions.sh` builds the store
 packages and `scripts/make-store-images.sh` the store images.
 
-The extension takes over downloads whose file type is on the list (Settings → Take over these file types), deciding by
+The extension takes over downloads whose file type is on the list (Settings → Browsers → File types to take over), deciding by
 the real file name the server sends, so links like `download?id=42` are caught too. IDM installs its
 extension from the Chrome Web Store; publishing this one there would make it a one-click install.
 

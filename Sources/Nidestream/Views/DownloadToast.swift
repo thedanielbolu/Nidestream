@@ -22,7 +22,8 @@ enum DownloadToast {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         let host = panel.contentView as? NSHostingView<ToastView> ?? NSHostingView(rootView: ToastView(model: model) {
-            WindowPresenter.showMain(page: model.title == "Already downloaded" ? .finished : .downloads)
+            UIState.shared.showEverything()
+            WindowPresenter.showMain()
             hide()
         })
         panel.contentView = host

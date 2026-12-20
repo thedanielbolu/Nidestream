@@ -2,12 +2,23 @@ import AppKit
 import NidestreamCore
 import SwiftUI
 
-/// `Nidestream --render-ui <folder>` draws the window's pages, the menu bar panel, the pop-up and the
-/// dialogs, with sample downloads, into PNG files. Used for design review and screenshots; it doesn't
-/// touch the real download list or start any download. Floating controls are drawn frosted, as on
-/// macOS 15: Liquid Glass only exists in a window on screen.
+/// For design review and screenshots, with sample downloads. Neither touches the real download list or starts anything.
+///
+/// - `Nidestream --render-ui <folder>` draws the window, the menu bar panel, the pop-up, Settings and the dialogs into PNG
+///   files. Floating controls are drawn frosted, as on macOS 15, and there is no toolbar: both only exist on screen.
+/// - `Nidestream --show-ui` opens the app itself, so the toolbar and the Liquid Glass can be seen.
 @MainActor
 enum UIRender {
+    static var showsSamples: Bool { CommandLine.arguments.contains("--show-ui") }
+    /// Neither saves settings, touches the Keychain or changes the login item.
+    nonisolated static var isPreview: Bool { CommandLine.arguments.contains("--show-ui") || CommandLine.arguments.contains("--render-ui") }
+
+    static func showSamples() {
+        BridgeStatus.shared.listening = true
+        DownloadManager.shared.showPreview(samples())
+        WindowPresenter.showMain()
+    }
+
     static func run(_ arguments: [String]) -> Int32 {
         guard let index = arguments.firstIndex(of: "--render-ui"), index + 1 < arguments.count else {
             FileHandle.standardError.write(Data("usage: Nidestream --render-ui <folder>\n".utf8))
@@ -22,30 +33,31 @@ enum UIRender {
         func file(_ name: String) -> URL { folder.appendingPathComponent(name + ".png") }
 
         let manager = DownloadManager.shared, ui = UIState.shared
-        let window = CGSize(width: 1180, height: 680)
+        let window = CGSize(width: 1180, height: 628)   // less the toolbar
         manager.showPreview(samples())
         render(MainView(), size: window, to: file("downloads"))
         ui.go(to: .finished)
         render(MainView(), size: window, to: file("finished"))
         ui.go(to: .queue)
         render(MainView(), size: window, to: file("queue"))
-        ui.go(to: .settings)
-        render(MainView(), size: window, to: file("settings"))
-        render(SettingsPage().tint(Mercury.accent), size: CGSize(width: 1180, height: 1700), to: file("settings-all"))
         for (name, status) in [("details", DownloadStatus.downloading), ("details-failed", .failed), ("details-finished", .completed)] {
-            if let item = manager.items.first(where: { $0.record.status == status }) { ui.show(item) }
-            render(MainView(), size: window, to: file(name))
+            if let item = manager.items.first(where: { $0.record.status == status }) { render(DetailsSheet(id: item.id) {}, to: file(name)) }
         }
         ui.go(to: .downloads)
         ui.selection = Set(manager.unfinishedItems.prefix(3).map(\.id))
         render(MainView(), size: window, to: file("several"))
         ui.selection = []
-        render(MainView(), size: CGSize(width: 860, height: 460), to: file("smallest"))
+        render(MainView(), size: CGSize(width: 860, height: 408), to: file("smallest"))
         render(MenuBarView(page: .downloads), to: file("panel"))
         render(MenuBarView(page: .finished), to: file("panel-finished"))
         manager.showPreview([])
         render(MainView(), size: window, to: file("empty"))
         render(MenuBarView(page: .downloads), to: file("panel-empty"))
+        ui.go(to: .settings)
+        for tab in SettingsTab.allCases {
+            ui.settingsTab = tab
+            render(MainView(), size: window, to: file("settings-\(tab.rawValue)"))
+        }
 
         let toast = ToastModel()
         toast.names = ["tfpdl-trnr2672wd.mkv"]
@@ -85,6 +97,7 @@ enum UIRender {
         func record(_ name: String, _ status: DownloadStatus, total: Int64, done: Double, minutesAgo: Double = 0) -> DownloadRecord {
             var record = DownloadRecord(url: URL(string: "https://example.com/\(name.replacingOccurrences(of: " ", with: "-"))")!, fileName: name, directory: folder)
             record.status = status
+            record.category = FileCategory.detect(fileName: name, in: FileCategory.defaults)
             record.totalBytes = total
             record.receivedBytes = Int64(Double(total) * done)
             record.resumable = true

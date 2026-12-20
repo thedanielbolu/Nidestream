@@ -3,31 +3,42 @@ import NidestreamCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The main window under Mercury's floating controls: the two download lists with categories and details beside
-/// them, the queue, and the settings.
+/// The main window: the downloads in a table under the title of their page, or the settings, with the bubble bar floating at
+/// the foot of it.
 struct MainView: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isDropTarget = false
-    private var ui: UIState { .shared }
-    private var manager: DownloadManager { .shared }
+    @Bindable private var ui = UIState.shared
 
     var body: some View {
-        ZStack {
-            LibraryPages().mercuryPage(isShown: ui.page == .downloads || ui.page == .finished)
-            QueuePage().mercuryPage(isShown: ui.page == .queue)
-            SettingsPage().mercuryPage(isShown: ui.page == .settings)
+        NavigationStack {
+            GeometryReader { area in
+                let isCompact = area.size.height < 480
+                // The pages slide: glass can't be faded.
+                ZStack {
+                    if ui.page == .settings {
+                        SettingsPage().transition(SlideIn(width: area.size.width, isMoving: !reduceMotion) { true })
+                    } else {
+                        Library(isCompact: isCompact).transition(SlideIn(width: area.size.width, isMoving: !reduceMotion) { false })
+                    }
+                }
+                .animation(Mercury.Motion.structure(reduceMotion: reduceMotion), value: ui.page == .settings)
+                .frame(width: area.size.width, height: area.size.height)
+                .background(alignment: .top) { PageGlow().frame(height: isCompact ? 150 : 240).ignoresSafeArea() }
+            }
+            .background { Mercury.page.ignoresSafeArea() }
+            .overlay { Mercury.page.opacity(isDropTarget ? 0.6 : 0).ignoresSafeArea().allowsHitTesting(false) }
+            .overlay { GlassMessage(text: "Release to add", symbol: "link", isShown: isDropTarget) }
+            .animation(Mercury.Motion.hover, value: isDropTarget)
+            .overlay(alignment: .bottom) { MainBar() }
+            .toolbar { MainToolbar() }
+            .modifier(QuietToolbar())
+            .sheet(item: $ui.details) { details in DetailsSheet(id: details.id) { ui.details = nil } }
         }
-        .opacity(isDropTarget ? 0.4 : 1)
-        .overlay { GlassMessage(text: "Release to add", symbol: "link", isShown: isDropTarget) }
-        .animation(Mercury.Motion.hover, value: isDropTarget)
-        .mercuryWindow(
-            bar: BubbleBar(label: "Pages", items: [
-                BubbleBarItem(id: .downloads, title: "Downloads", symbol: "arrow.down.circle.fill", badge: failed, badgeMeaning: "need attention"),
-                BubbleBarItem(id: .finished, title: "Finished", symbol: "checkmark.circle.fill"),
-                BubbleBarItem(id: .queue, title: "Queue", symbol: "list.bullet"),
-                BubbleBarItem(id: .settings, title: "Settings", symbol: "gearshape.fill"),
-            ], selection: Binding(get: { ui.page }, set: { ui.go(to: $0) })),
-            actions: actions)
+        .navigationTitle("Nidestream")
+        .background { WindowPreparer() }
+        .windowEdge()
         .tint(Mercury.accent)
         .onDrop(of: LinkDrop.types, delegate: LinkDrop(isTargeted: $isDropTarget))
         .onAppear {
@@ -35,31 +46,197 @@ struct MainView: View {
             WindowPresenter.openMainWindowAction = { open(id: "main") }
         }
     }
+}
 
-    private var failed: Int { manager.items.filter { $0.record.status == .failed }.count }
+/// One page giving way to the next, from the side it lies on. Which side that is is asked when it moves.
+struct SlideIn: Transition {
+    let width: CGFloat
+    let isMoving: Bool
+    /// Whether the page that moves lies to the right.
+    let isRight: () -> Bool
 
-    /// The glass buttons at the top right: adding links, with the page's one other action beside it.
-    private var actions: GlassActions {
-        var actions = GlassActions(title: "Add Links…", action: { WindowPresenter.showAddLinks() })
-        switch ui.page {
-        case .downloads:
-            let bulk = BulkAction.current
-            (actions.second, actions.secondShown, actions.secondAction) = (bulk.title + " All", bulk != .none, bulk.run)
-            actions.secondHelp = bulk.help
-        case .finished:
-            let shown = ui.filtered(manager.finishedItems, sorted: false)
-            (actions.second, actions.secondShown) = ("Clear", !shown.isEmpty)
-            actions.secondAction = { Actions.remove(Set(shown.map(\.id))) }
-            actions.secondHelp = "Take \(ui.isFiltering ? "the downloads shown" : "finished downloads") off this list"
-        case .queue:
-            let running = manager.queueRunning
-            (actions.second, actions.secondShown) = (running ? "Stop" : "Start", running || !manager.queuedItems.isEmpty)
-            actions.secondAction = { running ? manager.stopQueue() : manager.startQueue() }
-            actions.secondHelp = running ? "Stop the queue" : "Start the queue"
-        case .settings:
-            actions.isShown = false
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.offset(x: phase.isIdentity ? 0 : isMoving ? (isRight() ? width : -width) : 0)
+            .allowsHitTesting(phase.isIdentity)
+    }
+}
+
+/// The bubble bar at the foot of the window. When rows are picked, a drop with what can be done with them splits off it.
+private struct MainBar: View {
+    private static let gap: CGFloat = 10
+    /// When the drop comes out under the pointer it takes no clicks until a double-click on the row there is over, or the
+    /// second one would land on one of its buttons.
+    @State private var isDropReady = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var ui: UIState { .shared }
+
+    var body: some View {
+        let size = BubbleBarSize.floating, width = size.width(items: AppPage.allCases.count)
+        let failed = DownloadManager.shared.items.filter { $0.record.status == .failed }.count
+        let hasDrop = ui.page != .settings && !ui.selection.isEmpty
+        let out = (width + SelectionDrop.width) / 2 + Self.gap
+        let dropWidth = hasDrop ? SelectionDrop.width : 80, dropPlace = hasDrop ? out : width / 2 - 50
+        ZStack {
+            // The glass of the drop waits inside that of the bar, where it can't be seen. On its way out the two hang together.
+            GlassGroup(reach: 9) {
+                ZStack {
+                    GlassPane(shape: Capsule()).frame(width: width, height: size.height)
+                    GlassPane(shape: Capsule()).frame(width: dropWidth, height: 46).offset(x: dropPlace).opacity(hasDrop || Mercury.isLiquid ? 1 : 0)
+                }
+            }
+            .allowsHitTesting(false)
+            SelectionDrop().offset(x: out)
+                .mask { Capsule().frame(width: dropWidth, height: 46).offset(x: dropPlace) }   // nothing shows before the glass is there
+                .opacity(hasDrop ? 1 : 0).disabled(!hasDrop).allowsHitTesting(hasDrop && isDropReady).accessibilityHidden(!hasDrop)
+            BubbleBar(label: "Pages", items: AppPage.allCases.map { BubbleBarItem(id: $0, title: $0.title, symbol: $0.symbol, badge: $0 == .downloads ? failed : 0) },
+                      size: size, hasGlass: false, selection: Binding(get: { ui.page }, set: { ui.go(to: $0) }))
         }
-        return actions
+        .animation(Mercury.Motion.structure(reduceMotion: reduceMotion), value: hasDrop)
+        .task(id: hasDrop) {
+            isDropReady = false
+            guard hasDrop else { return }
+            if Self.isPointer(over: out) { try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval)) }
+            if !Task.isCancelled { isDropReady = true }
+        }
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .bottom) { FootGlow() }
+    }
+}
+
+extension MainBar {
+    /// Whether the mouse was last used where the drop comes out, so far from the middle of the window.
+    private static func isPointer(over out: CGFloat) -> Bool {
+        guard let event = NSApp.currentEvent, let window = event.window,
+              [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .mouseMoved].contains(event.type) else { return false }
+        return abs(event.locationInWindow.x - window.frame.width / 2 - out) <= SelectionDrop.width / 2 && event.locationInWindow.y < Mercury.foot
+    }
+}
+
+/// What can be done with the rows that are picked.
+private struct SelectionDrop: View {
+    static let width: CGFloat = 176
+    private var ui: UIState { .shared }
+
+    var body: some View {
+        let picked = ui.selectedItems
+        HStack(spacing: 2) {
+            button("Resume", "play.fill", "Resume what is selected (⌘R)") { DownloadManager.shared.resume(picked) }
+                .disabled(!picked.contains { [.paused, .failed, .queued].contains($0.record.status) })
+            button("Pause", "pause.fill", "Pause what is selected (⌘.)") { DownloadManager.shared.pause(picked) }
+                .disabled(!picked.contains { $0.record.status.isRunning || $0.record.status == .queued })
+            button("Details", "info.circle", "Details of the selected download (⌘I)") { Actions.showDetails(ui.selection) }
+                .disabled(picked.count != 1)
+            button("Remove", "trash", "Remove what is selected (⌘⌫)") { Actions.remove(ui.selection) }
+        }
+        .frame(width: Self.width, height: 46)
+        .contentShape(.capsule).onTapGesture {}   // a click beside a button isn't one on the row under the glass
+    }
+
+    private func button(_ title: String, _ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        DropButton(title: title, symbol: symbol, action: action).help(help)
+    }
+
+    private struct DropButton: View {
+        let title: String
+        let symbol: String
+        let action: () -> Void
+        @State private var isHovered = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            Button(action: action) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(isEnabled ? Mercury.label : Mercury.label.opacity(0.3))
+                    .frame(width: 38, height: 38)
+                    .background { Circle().fill(isHovered && isEnabled ? Mercury.rowPressed : .clear) }
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain).onHover { isHovered = $0 }.accessibilityLabel(title)
+        }
+    }
+}
+
+/// The page runs all the way up, with no bar behind the buttons. The large title on the page is the only one.
+private struct QuietToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar).toolbar(removing: .title)
+        } else {
+            content.toolbarBackground(.hidden, for: .windowToolbar)
+        }
+    }
+}
+
+private struct WindowPreparer: NSViewRepresentable {
+    final class Probe: NSView {
+        private var observers: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            window.backgroundColor = NSColor(Mercury.page)
+            window.titlebarSeparatorStyle = .none
+            window.toolbarStyle = .unified   // without a title it would shrink
+            TableFirstClick.start()
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didResizeNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
+                    MainActor.assumeIsolated { Self.update(window) }
+                })
+            }
+            // In full screen macOS fills the strip behind the toolbar with the colour of the window, over the light on the page.
+            for (name, color) in [(NSWindow.willEnterFullScreenNotification, NSColor.clear), (NSWindow.didExitFullScreenNotification, NSColor(Mercury.page))] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
+                    MainActor.assumeIsolated { window?.backgroundColor = color }
+                })
+            }
+            // The next time it opens, it opens on the downloads.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+                MainActor.assumeIsolated { UIState.shared.go(to: UIState.shared.list) }
+            })
+            Self.update(window)
+        }
+
+        private static func update(_ window: NSWindow?) {
+            guard let window else { return }
+            let ui = UIState.shared
+            let isNarrow = window.frame.width < 1000
+            if ui.mainWindowIsKey != window.isKeyWindow { ui.mainWindowIsKey = window.isKeyWindow }
+            if ui.isNarrow != isNarrow { ui.isNarrow = isNarrow }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+}
+
+/// A click that brings the window forward picks the row under it too, as in Finder. On its own a table only takes clicks
+/// once its window is in front.
+@MainActor
+private enum TableFirstClick {
+    private static var monitor: Any?
+
+    static func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            MainActor.assumeIsolated { pickRow(under: event) }
+            return event
+        }
+    }
+
+    private static func pickRow(under event: NSEvent) {
+        guard let window = event.window, !window.isKeyWindow, window.identifier?.rawValue.hasPrefix("main") == true,
+              window.attachedSheet == nil, NSApp.modalWindow == nil, event.modifierFlags.isDisjoint(with: [.command, .shift, .control]),
+              let hit = window.contentView?.superview?.hitTest(event.locationInWindow),
+              let table = sequence(first: hit, next: \.superview).first(where: { $0 is NSTableView }) as? NSTableView else { return }
+        let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+        guard row >= 0 else { return }
+        // After the click has done what it does by itself.
+        DispatchQueue.main.async {
+            guard row < table.numberOfRows, !table.selectedRowIndexes.contains(row) else { return }
+            window.makeFirstResponder(table)
+            table.selectRowIndexes([row], byExtendingSelection: false)
+        }
     }
 }
 
@@ -78,6 +255,293 @@ private struct LinkDrop: DropDelegate {
     }
 }
 
+/// A thin bar that fills from the left.
+struct ProgressLine: View {
+    let value: Double
+    var colour = Mercury.accent
+
+    var body: some View {
+        Capsule().fill(Mercury.control)
+            .overlay(alignment: .leading) {
+                GeometryReader { area in
+                    Capsule().fill(colour).frame(width: max(value > 0 ? 4 : 0, area.size.width * min(max(value, 0), 1)))
+                }
+            }
+            .clipShape(.capsule)
+            .frame(height: 4)
+            .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
+    }
+}
+
+// MARK: - Toolbar
+
+private struct MainToolbar: ToolbarContent {
+    private var ui: UIState { .shared }
+
+    var body: some ToolbarContent {
+        // Always something in the middle, or the search field drifts over to the left.
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .principal) { middle }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { middle }
+        }
+    }
+
+    @ViewBuilder private var middle: some View {
+        if ui.page == .settings {
+            Text("Settings").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        } else {
+            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+        }
+    }
+
+}
+
+// MARK: - Downloads
+
+/// The downloads of a page.
+private struct Library: View {
+    let isCompact: Bool
+    @Bindable private var ui = UIState.shared
+    private var manager: DownloadManager { .shared }
+
+    var body: some View {
+        let shown = ui.visibleItems
+        VStack(spacing: 0) {
+            PageHeader(page: ui.list, isCompact: isCompact)
+            BrowserNotice(offersToConnect: !manager.items.isEmpty)   // the start cards do it by themselves
+            Group {
+                if !shown.isEmpty {
+                    if ui.list == .queue {
+                        QueueTable(items: shown, isNarrow: ui.isNarrow).id(ui.isNarrow)
+                    } else {
+                        DownloadTable(items: shown, isNarrow: ui.isNarrow).id(ui.isNarrow)
+                    }
+                } else if manager.items.isEmpty {
+                    StartCards()
+                } else {
+                    EmptyLibrary()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .searchable(text: $ui.search, isPresented: $ui.isSearching, placement: .toolbar, prompt: "Search")
+        .onChange(of: shown.map(\.id)) { _, ids in
+            // Nobody can see what is picked outside the list.
+            ui.selection.formIntersection(ids)
+        }
+    }
+}
+
+/// The large title of a page, a line about it, what can be done with all of it, and the kinds of file to narrow it to.
+private struct PageHeader: View {
+    let page: AppPage
+    let isCompact: Bool
+    @Namespace private var glass
+    /// As it was last measured, so that the line doesn't wait for it every time the page comes back.
+    private static var lastFree: Int64?
+    @State private var free = PageHeader.lastFree
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var manager: DownloadManager { .shared }
+    private var ui: UIState { .shared }
+
+    var body: some View {
+        Group {
+            if isCompact {
+                HStack(spacing: 12) {
+                    words
+                    Spacer(minLength: 8)
+                    buttons
+                }
+                .padding(.bottom, 10)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    words
+                    buttons
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 2).padding(.bottom, 16)
+            }
+        }
+        .padding(.horizontal, 22)
+        .task(id: folder) {
+            while !Task.isCancelled {
+                free = await Self.freeSpace(in: folder)
+                Self.lastFree = free
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(page.title).font(.system(size: isCompact ? 22 : 30, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            Text(line).font(.system(size: 13)).monospacedDigit().foregroundStyle(.white.opacity(0.78)).lineLimit(1).minimumScaleFactor(0.85)
+        }
+    }
+
+    private var line: String {
+        var parts: [String] = []
+        if page == .downloads, ui.category == nil {
+            parts = [manager.statusLine] + [manager.runningCount > 0 ? manager.overallProgress : nil].compactMap { $0 }
+        } else {
+            let items = manager.items.filter { page.contains($0) && (ui.category == nil || $0.record.category == ui.category) }
+            let size = items.reduce(Int64(0)) { $0 + max(0, $1.record.totalBytes) }
+            if !items.isEmpty { parts = ["\(items.count) download\(items.count == 1 ? "" : "s")"] + (size > 0 ? [Fmt.bytes(size)] : []) }
+        }
+        if page == .queue {
+            let schedule = SettingsStore.shared.prefs.schedule
+            if manager.queueRunning { parts.append("running") }
+            if schedule.startEnabled, !manager.queueRunning { parts.append("starts at \(schedule.startText)") }
+            if parts.isEmpty { parts.append("Downloads that wait their turn") }
+        } else if let free {
+            parts.append("\(Fmt.bytes(free)) free")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Where the files of the page go.
+    private var folder: String { ui.category.map { manager.folder(for: $0).path } ?? SettingsStore.shared.prefs.downloadFolder }
+
+    /// The glass ones flow into each other as the page changes.
+    private var buttons: some View {
+        let bulk = BulkAction.current
+        return HStack(spacing: 10) {
+            mainButton.buttonStyle(PillButtonStyle(isMain: true, isLarge: true))
+            GlassGroup {
+                HStack(spacing: 10) {
+                    if page == .downloads {
+                        // In words: the toolbar has the same symbols for what is picked.
+                        if bulk != .none {
+                            Button(bulk.title, action: bulk.run).buttonStyle(GlassButtonStyle(size: 34)).help(bulk.help).glassPiece("bulk", in: glass)
+                        }
+                        MoreWaysMenu().glassPiece("more", in: glass)
+                    } else {
+                        round("Add Links…", "link") { WindowPresenter.showAddLinks() }.glassPiece("links", in: glass)
+                    }
+                    if page == .queue {
+                        round("Schedule…", "calendar") { WindowPresenter.showScheduler() }.glassPiece("schedule", in: glass)
+                    }
+                    if page == .finished {
+                        round("Clear this list…", "trash") { Actions.remove(Set(ui.visibleItems.map(\.id))) }
+                            .disabled(ui.visibleItems.isEmpty).glassPiece("clear", in: glass)
+                    }
+                }
+            }
+            .animation(Mercury.Motion.settle(reduceMotion: reduceMotion), value: page)
+            .animation(Mercury.Motion.settle(reduceMotion: reduceMotion), value: bulk)
+            CategoryFilter(page: page, showsNames: !ui.isNarrow && !isCompact)
+        }
+    }
+
+    @ViewBuilder private var mainButton: some View {
+        switch page {
+        case .downloads, .settings:
+            Button { WindowPresenter.showAddLinks() } label: { Label("Add Links", systemImage: "link") }.help("Paste one or more links (⌘L)")
+        case .finished:
+            Button { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) } label: { Label("Open Folder", systemImage: "folder.fill") }
+                .help(folder.abbreviatingHome)
+        case .queue:
+            let running = manager.queueRunning
+            Button { running ? manager.stopQueue() : manager.startQueue() } label: {
+                Label(running ? "Stop Queue" : "Start Queue", systemImage: running ? "stop.fill" : "play.fill")
+            }
+            .disabled(!running && manager.queuedItems.isEmpty)
+            .help(running ? "Stop the queue" : "Download everything in the queue, in order")
+        }
+    }
+
+    private func round(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action).labelStyle(.iconOnly).buttonStyle(GlassButtonStyle(isRound: true, size: 34)).help(title)
+    }
+
+    private nonisolated static func freeSpace(in folder: String) async -> Int64? {
+        let values = try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // Only drives formatted for the Mac say how much could be freed up.
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return values?.volumeAvailableCapacity.map(Int64.init)
+    }
+}
+
+/// One drop of glass that says which kind of file is shown. It flows out into all of them when it is clicked, and draws
+/// together again around the one that is picked.
+private struct CategoryFilter: View {
+    let page: AppPage
+    let showsNames: Bool
+    @State private var isOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var ui: UIState { .shared }
+
+    var body: some View {
+        let categories = SettingsStore.shared.prefs.categories
+        let counts = DownloadManager.shared.counts(on: page)
+        // The glass itself is never swapped for another: it is one piece that changes its size.
+        HStack(spacing: 2) {
+            if isOpen {
+                choice(nil, name: "All", symbol: "square.grid.2x2", colour: Hue.gray, count: counts.values.reduce(0, +))
+                ForEach(categories) { choice($0.id, name: $0.name, symbol: $0.symbol, colour: FileCategory.colour(of: $0.id), count: counts[$0.id] ?? 0) }
+            } else {
+                Button { isOpen = true } label: {
+                    HStack(spacing: 7) {
+                        let category = ui.fileCategory
+                        IconTile(symbol: category?.symbol ?? "square.grid.2x2", colour: category.map { FileCategory.colour(of: $0.id) } ?? Hue.gray, size: 20)
+                        Text(category?.name ?? "All Types").font(.system(size: 12.5, weight: .medium))
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.leading, 5).padding(.trailing, 9).frame(height: 28).contentShape(.capsule)
+                }
+                .help("Show one kind of file")
+                .accessibilityLabel("Kind of file").accessibilityValue(ui.fileCategory?.name ?? "All types")
+                .transition(Self.swap)
+            }
+        }
+        .buttonStyle(.plain).fixedSize()
+        .padding(3)
+        .clipShape(.capsule)
+        .background { GlassPane(shape: Capsule()) }
+        .animation(Mercury.Motion.structure(reduceMotion: reduceMotion), value: isOpen)
+        .onExitCommand { isOpen = false }
+        .onChange(of: page) { isOpen = false }
+    }
+
+    private func choice(_ id: String?, name: String, symbol: String, colour: Color, count: Int) -> some View {
+        let isPicked = ui.category == id
+        return Button {
+            ui.category = id
+            isOpen = false
+        } label: {
+            HStack(spacing: 6) {
+                IconTile(symbol: symbol, colour: colour, size: 20)
+                if showsNames { Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(isPicked ? Mercury.accent : Mercury.label).lineLimit(1) }
+            }
+            .padding(.leading, 4).padding(.trailing, showsNames ? 10 : 4).frame(height: 28)
+            .background { Capsule().fill(isPicked ? Mercury.bubble : .clear) }
+            .opacity(count > 0 || isPicked ? 1 : 0.45)
+            .contentShape(.capsule)
+        }
+        .help("\(name): \(count)").accessibilityLabel(name).accessibilityValue("\(count)").accessibilityAddTraits(isPicked ? .isSelected : [])
+        .transition(Self.swap)
+    }
+
+    /// What was there is gone before its successor shows, or two names would be read through each other.
+    private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.07)),
+                                                       removal: .opacity.animation(.easeOut(duration: 0.07)))
+}
+
+/// The other ways to add downloads.
+private struct MoreWaysMenu: View {
+    var body: some View {
+        Menu("More Ways to Add", systemImage: "ellipsis") {
+            Button("New Download…", systemImage: "plus") { WindowPresenter.showAdd() }
+            Button("Batch Download…", systemImage: "square.stack.3d.down.right") { WindowPresenter.showBatch() }
+            Button("Site Grabber…", systemImage: "globe") { WindowPresenter.showGrabber() }
+            Button("Import Links from Text File…", systemImage: "doc.text") { Actions.importLinks() }
+        }
+        .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(GlassButtonStyle(isRound: true, size: 34)).menuIndicator(.hidden).fixedSize()
+        .help("More ways to add downloads")
+    }
+}
+
 /// Pausing while anything is going, resuming when something is paused or failed, otherwise nothing.
 @MainActor
 enum BulkAction {
@@ -90,7 +554,7 @@ enum BulkAction {
         return .none
     }
 
-    var title: String { self == .resume ? "Resume" : "Pause" }
+    var title: String { self == .resume ? "Resume All" : "Pause All" }
     var help: String { self == .resume ? "Resume every paused or failed download" : "Pause every download" }
 
     func run() {
@@ -102,449 +566,115 @@ enum BulkAction {
     }
 }
 
-// MARK: - The two lists
-
-/// Downloads and Finished in the middle column, with categories on the left when there is room, and the details of
-/// what is picked on the right.
-private struct LibraryPages: View {
-    private static let side: CGFloat = 244, details: CGFloat = 384, gap: CGFloat = 9
+/// Nothing to list, but there are downloads elsewhere.
+private struct EmptyLibrary: View {
     private var ui: UIState { .shared }
 
     var body: some View {
-        GeometryReader { area in
-            let side = area.size.width >= 1120 ? Self.side : 0
-            // With room, titles stand in the middle of the window, over the bar; otherwise over their own list.
-            let column = side > 0 ? PageColumn(leading: Self.gap, trailing: Self.gap, titleShift: (Self.details - side) / 2)
-                : PageColumn(trailing: Self.gap)
-            HStack(spacing: 0) {
-                if side > 0 {
-                    PlainPage(column: PageColumn(trailing: Self.gap)) { CategoryCard() }.frame(width: side)
+        let query = ui.search.trimmingCharacters(in: .whitespaces)
+        let elsewhere = query.isEmpty ? 0 : ui.matches(DownloadManager.shared.items).count
+        VStack(spacing: 12) {
+            Text(!query.isEmpty ? "Nothing here matches “\(query)”" : ui.fileCategory.map { "Nothing in \($0.name)" } ?? ui.list.emptyTitle)
+                .font(.system(size: 15, weight: .semibold)).lineLimit(2).multilineTextAlignment(.center)
+            if elsewhere > 0 {
+                Button("Show \(elsewhere) in Downloads") {
+                    ui.category = nil
+                    ui.go(to: .downloads)
                 }
-                ZStack {
-                    DownloadsList(column: column).mercuryPage(isShown: ui.page == .downloads)
-                    FinishedList(column: column).mercuryPage(isShown: ui.page == .finished)
-                }
-                PlainPage(column: PageColumn(leading: Self.gap)) { DetailsColumn() }.frame(width: Self.details)
+            } else if ui.category != nil {
+                Button("Show All Types") { ui.category = nil }
+            } else if query.isEmpty, let hint = ui.list.emptyHint {
+                Text(hint).font(.system(size: 13)).foregroundStyle(Mercury.caption).multilineTextAlignment(.center).frame(maxWidth: 360)
+                Button("Add Links…") { WindowPresenter.showAddLinks() }
             }
         }
+        .buttonStyle(GlassButtonStyle())
+        .padding(Mercury.margin).padding(.bottom, Mercury.foot)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-private struct DownloadsList: View {
-    let column: PageColumn
-    /// Once the search has been needed it stays, or it could vanish while someone types in it.
-    @State private var keepsSearch = false
-    private var ui: UIState { .shared }
-    private var manager: DownloadManager { .shared }
-
+/// Before the first download: every way to start one.
+private struct StartCards: View {
     var body: some View {
-        let all = manager.unfinishedItems
-        let needsSearch = all.count > 5 || ui.isFiltering || ui.searchRequests > 0
-        ScrollViewReader { scroller in
-            HeaderPage(icon: NSApplication.shared.applicationIconImage, title: "Nidestream", status: manager.statusLine, column: column) {
-                BrowserNotice()
-                if all.isEmpty {
-                    CardSection(footer: "Or start a download in your browser, or drop a link in this window.") {
-                        ActionRow(title: "Add Links…") { WindowPresenter.showAddLinks() }
-                    }
-                } else {
-                    SearchableList(page: .downloads, all: all, showsSearch: needsSearch || keepsSearch, scroller: scroller)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ways to start").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+                    Text("Or drop a link anywhere in this window.").font(.system(size: 13)).foregroundStyle(Mercury.caption)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 14)], alignment: .leading, spacing: 14) {
+                    StartCard(title: "Connect a Browser", detail: "Catch its downloads", symbol: "puzzlepiece.extension", colour: Hue.purple) { WindowPresenter.showBrowserSetup() }
+                    StartCard(title: "Add Links", detail: "Paste one or more", symbol: "link", colour: Hue.blue) { WindowPresenter.showAddLinks() }
+                    StartCard(title: "Batch Download", detail: "A numbered series", symbol: "square.stack.3d.down.right", colour: Hue.indigo) { WindowPresenter.showBatch() }
+                    StartCard(title: "Site Grabber", detail: "Find files on a website", symbol: "globe", colour: Hue.teal) { WindowPresenter.showGrabber() }
+                    StartCard(title: "Import Links", detail: "From a text file", symbol: "doc.text", colour: Hue.orange) { Actions.importLinks() }
                 }
             }
+            .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, Mercury.foot)
         }
-        .onChange(of: needsSearch, initial: true) { _, needed in if needed { keepsSearch = true } }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+private struct StartCard: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let colour: Color
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                IconTile(symbol: symbol, colour: colour, size: 32)
+                Spacer(minLength: 10)
+                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(detail).font(.system(size: 12)).foregroundStyle(Mercury.caption)
+            }
+            .lineLimit(1).foregroundStyle(.white)
+            .padding(14).frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+            .background(Mercury.card, in: .rect(cornerRadius: 14, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isHovered ? Mercury.fieldEdge : Mercury.separator) }
+            .contentShape(.rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }
 
 /// Shown while downloads can't come in from the browser.
 struct BrowserNotice: View {
+    private static let key = "browserNotice.dismissed"
+    /// Someone who only uses Safari has nothing to connect.
+    static var isDismissed: Bool { UserDefaults.standard.bool(forKey: key) }
+    var offersToConnect = true
+    @AppStorage(key) private var isDismissed = false
     private var bridge: BridgeStatus { .shared }
 
     var body: some View {
         if !bridge.listening {
-            CardSection(footer: bridge.message) { NoteRow(text: "Browser integration is off.") }
-        } else if !ExtensionStatus.shared.isConnected {
-            CardSection(footer: "Downloads stay in the browser until the extension is added.") {
-                ActionRow(title: "Connect Your Browsers…", symbol: "puzzlepiece.extension") { WindowPresenter.showBrowserSetup() }
-            }
-        }
-    }
-}
-
-private struct FinishedList: View {
-    let column: PageColumn
-    private var manager: DownloadManager { .shared }
-
-    var body: some View {
-        let all = manager.finishedItems
-        ScrollViewReader { scroller in
-            PlainPage(title: "Finished", column: column) {
-                if all.isEmpty {
-                    CardSection { NoteRow(text: "Files you download show up here.") }
-                } else {
-                    TimelineView(.everyMinute) { now in   // “3 minutes ago” goes on counting
-                        VStack(alignment: .leading, spacing: 26) {
-                            SearchableList(page: .finished, all: all, showsSearch: true, scroller: scroller, now: now.date)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The search row over a card of downloads that can be picked with the mouse or the arrow keys.
-private struct SearchableList: View {
-    let page: AppPage
-    let all: [DownloadItem]
-    let showsSearch: Bool
-    let scroller: ScrollViewProxy
-    var now = Date.distantPast
-    @Bindable private var ui = UIState.shared
-    @FocusState private var searching: Bool
-    @FocusState private var listFocused: Bool
-    /// Where a range starts, and the row the arrow keys are on.
-    @State private var anchor: UUID?
-    @State private var cursor: UUID?
-
-    var body: some View {
-        let shown = ui.filtered(all, sorted: page == .finished)
-        if showsSearch {
-            CardSection { searchRow }
-                .onChange(of: ui.searchRequests, initial: true) { _, requests in if requests > 0, ui.page == page { searching = true } }
-        }
-        if shown.isEmpty {
-            elsewhere
-        } else {
-            DownloadCard(items: shown, selection: ui.selection, reach: (shown.firstIndex { $0.id == cursor } ?? -1) + 1, now: now) { pick($0, in: shown) }
-                .focusable().focused($listFocused).focusEffectDisabled()
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { key in
-                    move(by: key.key == .downArrow ? 1 : -1, extending: key.modifiers.contains(.shift), in: shown)
-                    return .handled
-                }
-                .onKeyPress(.return) {
-                    // The details of an unfinished one show already.
-                    guard ui.selectedItems.contains(where: { $0.record.status == .completed }) else { return .ignored }
-                    Actions.open(ui.selection)
-                    return .handled
-                }
-                .onKeyPress(.escape) { ui.selection = []; return .handled }
-                .onCommand(#selector(NSResponder.selectAll(_:))) { ui.selection = Set(shown.map(\.id)) }
-                .onChange(of: shown.map(\.id)) { _, ids in
-                    // What a search hides is no longer picked. One download whose details show stays when it finishes.
-                    if ui.page == page, ui.isFiltering || ui.selection.count > 1 { ui.selection.formIntersection(ids) }
-                }
+            notice(bridge.message.isEmpty ? "Browser integration is off." : bridge.message)
+        } else if offersToConnect, !ExtensionStatus.shared.isConnected, !isDismissed {
+            notice("Your browser isn’t connected yet.", button: "Connect…")
         }
     }
 
-    /// Nothing here: say so, and point to the other list when the search finds something there.
-    private var elsewhere: some View {
-        let other: AppPage = page == .finished ? .downloads : .finished
-        let manager = DownloadManager.shared
-        let found = ui.filtered(other == .finished ? manager.finishedItems : manager.unfinishedItems, sorted: false).count
-        return CardSection {
-            NoteRow(text: ui.search.isEmpty ? "Nothing in this category." : "Nothing here matches “\(ui.search)”.")
-            if found > 0 {
-                RowSeparator()
-                ActionRow(title: "Show \(found) in \(other == .finished ? "Finished" : "Downloads")", symbol: "arrow.right.circle") { ui.go(to: other) }
-            }
-        }
-    }
-
-    private var searchRow: some View {
+    private func notice(_ text: String, button: String? = nil) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(Mercury.caption)
-                .accessibilityHidden(true)
-            TextField("Search", text: $ui.search, prompt: Text("Search"))
-                .textFieldStyle(.plain).font(.system(size: 16)).focused($searching)
-            Menu {
-                Picker("Category", selection: $ui.category) {
-                    Text("All Categories").tag(String?.none)
-                    ForEach(SettingsStore.shared.prefs.categories) { Text($0.name).tag(Optional($0.id)) }
-                }
-                if page == .finished {
-                    Picker("Sort By", selection: $ui.order) {
-                        ForEach(FinishedOrder.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                }
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease.circle" + (ui.category == nil ? "" : ".fill")).font(.system(size: 17))
-                    .foregroundStyle(ui.category == nil ? AnyShapeStyle(Mercury.caption) : AnyShapeStyle(.tint))
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("Category and order").accessibilityLabel("Category and order")
-        }
-        .pickerStyle(.inline)
-        .padding(.horizontal, 16).frame(minHeight: Mercury.rowHeight)
-    }
-
-    /// A click picks one, ⌘ adds or takes away, shift picks everything between, and a double-click opens.
-    private func pick(_ item: DownloadItem, in shown: [DownloadItem]) {
-        listFocused = true
-        let keys = NSEvent.modifierFlags
-        cursor = item.id
-        if keys.contains(.shift), let range = range(to: item.id, in: shown) {
-            ui.selection = range
-            return
-        }
-        anchor = item.id
-        if keys.contains(.command) {
-            ui.selection = ui.selection.intersection(shown.map(\.id)).symmetricDifference([item.id])
-        } else {
-            ui.selection = [item.id]
-            if NSApp.currentEvent?.clickCount == 2, item.record.status == .completed { Actions.open([item.id]) }
-        }
-    }
-
-    private func move(by step: Int, extending: Bool, in shown: [DownloadItem]) {
-        let current = shown.firstIndex { $0.id == cursor && ui.selection.contains($0.id) } ?? shown.firstIndex { ui.selection.contains($0.id) }
-        let next = current.map { $0 + step } ?? (step > 0 ? 0 : shown.count - 1)
-        guard shown.indices.contains(next) else { return }
-        let id = shown[next].id
-        cursor = id
-        if extending, let range = range(to: id, in: shown) {
-            ui.selection = range
-        } else {
-            anchor = id
-            ui.selection = [id]
-        }
-        // Once the row has been drawn, and clear of the title and the bar.
-        DispatchQueue.main.async { scroller.scrollTo(id, anchor: .center) }
-    }
-
-    private func range(to id: UUID, in shown: [DownloadItem]) -> Set<UUID>? {
-        guard let from = shown.firstIndex(where: { $0.id == anchor }), let to = shown.firstIndex(where: { $0.id == id }) else { return nil }
-        return Set(shown[min(from, to)...max(from, to)].map(\.id))
-    }
-}
-
-/// The kinds of file, with how many the page has of each.
-private struct CategoryCard: View {
-    private var ui: UIState { .shared }
-
-    var body: some View {
-        let items = ui.page == .finished ? DownloadManager.shared.finishedItems : DownloadManager.shared.unfinishedItems
-        let counts = Dictionary(grouping: items, by: \.record.category).mapValues(\.count)
-        CardSection(title: "Categories") {
-            row("All", symbol: "tray.full", id: nil, count: items.count)
-            ForEach(SettingsStore.shared.prefs.categories) { category in
-                RowSeparator(leading: 52)
-                row(category.name, symbol: category.symbol, id: category.id, count: counts[category.id] ?? 0)
+            IconTile(symbol: "puzzlepiece.extension", colour: Hue.purple, size: 24)
+            Text(text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let button {
+                Button(button) { WindowPresenter.showBrowserSetup() }.buttonStyle(PillButtonStyle())
+                Button { isDismissed = true } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+                    .buttonStyle(.borderless).foregroundStyle(Mercury.caption)
+                    .help("Don’t show this again. You can connect a browser in Settings.").accessibilityLabel("Don’t show this again")
             }
         }
-    }
-
-    private func row(_ title: String, symbol: String, id: String?, count: Int) -> some View {
-        let isSelected = ui.category == id
-        return Button { ui.category = id } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(width: 24)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(Mercury.caption))
-                Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(Mercury.label))
-                Spacer(minLength: 6)
-                if count > 0 { Text(count.formatted()).font(.system(size: 15)).monospacedDigit().foregroundStyle(Mercury.caption) }
-            }
-        }
-        .buttonStyle(RowButtonStyle())
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-// MARK: - Downloads in a card
-
-/// Downloads as rows. Long lists start with the first 100, so a page with thousands opens at once.
-struct DownloadCard: View {
-    let items: [DownloadItem]
-    var selection = Set<UUID>()
-    /// How many rows the keyboard needs drawn.
-    var reach = 0
-    var now = Date.distantPast
-    let click: (DownloadItem) -> Void
-    @State private var drawn = 100
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let limit = max(drawn, reach)
-        let shown = Array(items.prefix(limit))
-        CardSection {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
-                DownloadRow(item: item, isSelected: selection.contains(item.id), now: now) { click(item) }
-                    .overlay(alignment: .bottom) { if index < shown.count - 1 || items.count > limit { RowSeparator(leading: 58) } }
-                    .contextMenu { ItemMenu(ids: selection.contains(item.id) ? selection : [item.id]) }
-                    .transition(ItemRow.transition(index: index, reduceMotion: reduceMotion))
-                    .id(item.id)
-            }
-            if items.count > limit {
-                ActionRow(title: "Show \(min(100, items.count - limit)) More", symbol: "ellipsis.circle") { drawn = limit + 100 }
-            }
-        }
-        .animation(Mercury.Motion.structure(reduceMotion: reduceMotion), value: shown.map(\.id))
-        .onChange(of: reach) { drawn = max(drawn, reach) }
-    }
-}
-
-struct DownloadRow: View {
-    let item: DownloadItem
-    var isSelected = false
-    /// Changes every minute where rows say how long ago something was.
-    var now = Date.distantPast
-    let click: () -> Void
-
-    var body: some View {
-        let record = item.record
-        let button = trailing
-        ItemRow(icon: IconCache.icon(for: record.fileName), title: record.fileName, detail: item.detailText, status: status,
-                actionTitle: button.title, actionSymbol: button.symbol, action: button.action)
-            .background { isSelected ? Mercury.rowPressed : Color.clear }
-            .contentShape(.rect)
-            .onTapGesture(perform: click).modifier(FirstClick())
-            .accessibilityElement(children: .contain).accessibilityLabel(record.fileName)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityAction(.default, click)
-            .help(record.lastError ?? record.url.absoluteString)
-    }
-
-    private var status: ItemStatus {
-        switch item.record.status {
-        case .queued: return .waiting
-        case .connecting, .processing: return .working(nil)
-        case .downloading: return .working(item.record.totalBytes < 0 && item.parts == nil ? nil : item.progress)
-        case .paused: return .paused
-        case .completed: return .done
-        case .failed: return .failed
-        }
-    }
-
-    private var trailing: (title: String, symbol: String, action: () -> Void) {
-        switch item.record.status {
-        case .completed: return ("Show in Finder", "magnifyingglass.circle.fill", { Actions.reveal([item.id]) })
-        case .paused: return ("Resume", "play.circle.fill", { DownloadManager.shared.resume([item]) })
-        case .failed: return ("Try Again", "arrow.clockwise.circle.fill", { DownloadManager.shared.resume([item]) })
-        default: return ("Pause", "pause.circle.fill", { DownloadManager.shared.pause([item]) })
-        }
-    }
-}
-
-extension DownloadItem {
-    /// The second line of a row: how far it is, or what happened.
-    var detailText: String {
-        switch record.status {
-        case .downloading:
-            var parts = record.totalBytes > 0 || self.parts != nil ? ["\(Int((progress * 100).rounded(.down)))%"] : [Fmt.bytes(record.receivedBytes)]
-            if speed >= 1 { parts.append(Fmt.speed(speed)) }
-            if let eta { parts.append("\(Fmt.duration(eta)) left") }
-            return parts.joined(separator: " · ")
-        case .connecting: return preparingSpace ? "Reserving space on the drive…" : "Connecting…"
-        case .processing: return record.kind == .hls ? "Merging video…" : "Saving…"
-        case .queued: return record.startWhenPossible ? "Waiting…" : "In the queue"
-        case .paused:
-            return record.totalBytes > 0 ? "Paused · \(Fmt.bytes(record.receivedBytes)) of \(Fmt.bytes(record.totalBytes))" : "Paused"
-        case .failed: return record.lastError ?? "The download stopped."
-        case .completed:
-            let when = record.dateCompleted.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? ""
-            return Fmt.bytes(record.totalBytes) + when
-        }
-    }
-}
-
-extension DownloadManager {
-    /// What's going first, then what waits, then what needs the user.
-    var unfinishedItems: [DownloadItem] {
-        func order(_ status: DownloadStatus) -> Int {
-            switch status {
-            case .downloading, .connecting, .processing: return 0
-            case .queued: return 1
-            case .paused: return 2
-            case .failed: return 3
-            case .completed: return 4
-            }
-        }
-        return items.filter { $0.record.status != .completed }.sorted {
-            (order($0.record.status), $1.record.dateAdded) < (order($1.record.status), $0.record.dateAdded)
-        }
-    }
-
-    var finishedItems: [DownloadItem] {
-        items.filter { $0.record.status == .completed }
-            .sorted { ($0.record.dateCompleted ?? .distantPast) > ($1.record.dateCompleted ?? .distantPast) }
-    }
-
-    /// “2 downloading · 10.5 MB/s”
-    var statusLine: String {
-        var parts: [String] = []
-        let waiting = items.filter { $0.record.status == .queued }.count
-        if runningCount > 0 { parts.append("\(runningCount) downloading") }
-        if waiting > 0 { parts.append("\(waiting) waiting") }
-        if totalSpeed >= 1 { parts.append(Fmt.speed(totalSpeed)) }
-        if parts.isEmpty, !queueRunning { return "Nothing downloading" }
-        let prefs = SettingsStore.shared.prefs
-        if runningCount > 0, prefs.speedLimitEnabled { parts.append("limited to \(Fmt.bytes(Int64(prefs.speedLimitKBps) * 1024))/s") }
-        if queueRunning { parts.append(parts.isEmpty ? "Queue running" : "queue running") }
-        return parts.joined(separator: " · ")
-    }
-
-    /// “30% · 2.39 GB of 7.77 GB”, over everything unfinished whose size is known.
-    var overallProgress: String? {
-        let known = items.filter { $0.record.status != .completed && $0.record.totalBytes > 0 }
-        let total = known.reduce(Int64(0)) { $0 + $1.record.totalBytes }
-        let received = known.reduce(Int64(0)) { $0 + min($1.record.receivedBytes, $1.record.totalBytes) }
-        return total > 0 ? "\(Int((Double(received) / Double(total) * 100).rounded(.down)))% · \(Fmt.bytes(received)) of \(Fmt.bytes(total))" : nil
-    }
-}
-
-struct ItemMenu: View {
-    let ids: Set<UUID>
-
-    var body: some View {
-        let items = Actions.items(ids)
-        let finished = items.contains { $0.record.status == .completed }
-        if !items.isEmpty {
-            if finished {
-                Button("Open") { Actions.open(ids) }
-            }
-            Button("Show in Finder") { Actions.reveal(ids) }
-            Divider()
-            if items.contains(where: { [.paused, .failed, .queued].contains($0.record.status) }) {
-                Button("Resume") { Actions.resume(ids) }
-            }
-            if items.contains(where: { $0.record.status.isRunning || $0.record.status == .queued }) {
-                Button("Pause") { Actions.pause(ids) }
-            }
-            if items.contains(where: { $0.record.status == .paused || $0.record.status == .failed }) {
-                Button("Add to Queue") { Actions.addToQueue(ids) }
-            }
-            Button(finished ? "Download Again" : "Restart") { Actions.restart(ids) }
-            Divider()
-            Button("Copy Address") { Actions.copyAddresses(ids) }
-            Divider()
-            Button("Remove…", role: .destructive) { Actions.remove(ids) }
-        }
-    }
-}
-
-struct FileIcon: View {
-    let fileName: String
-    var size: CGFloat = 16
-
-    var body: some View {
-        Image(nsImage: IconCache.icon(for: fileName))
-            .resizable()
-            .interpolation(.high)
-            .frame(width: size, height: size)
-    }
-}
-
-@MainActor
-enum IconCache {
-    private static var cache: [String: NSImage] = [:]
-
-    static func icon(for fileName: String) -> NSImage {
-        let ext = (fileName as NSString).pathExtension.lowercased()
-        if let cached = cache[ext] { return cached }
-        let type = UTType(filenameExtension: ext) ?? .data
-        let image = NSWorkspace.shared.icon(for: type)
-        cache[ext] = image
-        return image
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Mercury.card, in: .rect(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 }

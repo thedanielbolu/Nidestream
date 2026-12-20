@@ -43,6 +43,7 @@ enum Keychain {
     private static let service = "app.nidestream.credentials"
 
     static func set(_ password: String, account: String) {
+        guard !UIRender.isPreview else { return }
         delete(account: account)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -68,6 +69,7 @@ enum Keychain {
     }
 
     static func delete(account: String) {
+        guard !UIRender.isPreview else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

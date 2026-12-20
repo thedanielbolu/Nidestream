@@ -1,12 +1,25 @@
 import Foundation
 import Observation
 import NidestreamCore
+import SwiftUI
 
 /// Observable wrapper around a persisted record plus live transfer state.
 @MainActor @Observable
 final class DownloadItem: Identifiable {
     let id: UUID
-    var record: DownloadRecord
+    /// Everything that is saved. What reads it draws again when something in it changes, but not for every progress
+    /// report: read `receivedBytes` and `segments` here for those. With thousands of downloads listed, that is the
+    /// difference between one row drawing again and the whole window.
+    var record: DownloadRecord {
+        get {
+            access(keyPath: \.record)
+            return stored
+        }
+        set { withMutation(keyPath: \.record) { stored = newValue } }
+    }
+    @ObservationIgnored private var stored: DownloadRecord
+    /// Counts progress reports.
+    private var reports = 0
     /// Smoothed bytes per second.
     var speed: Double = 0
     var activeSegments: [Int] = []
@@ -20,7 +33,24 @@ final class DownloadItem: Identifiable {
 
     init(record: DownloadRecord) {
         id = record.id
-        self.record = record
+        stored = record
+    }
+
+    var receivedBytes: Int64 {
+        _ = reports
+        return record.receivedBytes
+    }
+
+    var segments: [Segment] {
+        _ = reports
+        return liveSegments ?? record.segments
+    }
+
+    /// Takes in how far the download is.
+    func report(receivedBytes: Int64, savedSegments: [Segment]?) {
+        stored.receivedBytes = receivedBytes
+        if let savedSegments { stored.segments = savedSegments }
+        reports &+= 1
     }
 
     var status: DownloadStatus { record.status }
@@ -29,12 +59,18 @@ final class DownloadItem: Identifiable {
         if record.status == .completed { return 1 }
         if let parts, parts.total > 0 { return Double(parts.done) / Double(parts.total) }
         guard record.totalBytes > 0 else { return 0 }
-        return min(1, Double(record.receivedBytes) / Double(record.totalBytes))
+        return min(1, Double(receivedBytes) / Double(record.totalBytes))
     }
 
     var eta: TimeInterval? {
         guard record.status == .downloading, speed > 1, record.totalBytes > 0 else { return nil }
-        return Double(max(0, record.totalBytes - record.receivedBytes)) / speed
+        return Double(max(0, record.totalBytes - receivedBytes)) / speed
+    }
+
+    /// The tile of its kind of file.
+    var tile: (symbol: String, colour: Color) {
+        let category = SettingsStore.shared.prefs.categories.first { $0.id == record.category }
+        return (category?.symbol ?? "doc", FileCategory.colour(of: record.category))
     }
 
     /// Sort keys for the table.
@@ -43,20 +79,20 @@ final class DownloadItem: Identifiable {
 
     var statusText: String {
         switch record.status {
-        case .queued: return record.startWhenPossible ? "Waiting" : "Queued"
+        case .queued: return record.startWhenPossible ? "Waiting" : "In the queue"
         case .connecting: return preparingSpace ? "Reserving space…" : "Connecting…"
         case .downloading:
             if let parts { return "Downloading \(parts.done)/\(parts.total)" }
             return "Downloading"
         case .paused: return "Paused"
         case .processing: return record.kind == .hls ? "Merging…" : "Saving…"
-        case .completed: return "Complete"
-        case .failed: return "Error"
+        case .completed: return "Finished"
+        case .failed: return "Failed"
         }
     }
 
     var sizeText: String {
-        if record.totalBytes < 0 { return record.receivedBytes > 0 ? Fmt.bytes(record.receivedBytes) : "—" }
+        if record.totalBytes < 0 { return receivedBytes > 0 ? Fmt.bytes(receivedBytes) : "—" }
         let size = Fmt.bytes(record.totalBytes)
         return record.kind == .hls && record.status != .completed ? "~" + size : size
     }

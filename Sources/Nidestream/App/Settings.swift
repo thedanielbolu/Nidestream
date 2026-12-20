@@ -15,6 +15,16 @@ enum PostQueueAction: String, Codable, CaseIterable, Identifiable {
         case .shutDown: return "Shut down the Mac"
         }
     }
+
+    /// On a bar of choices.
+    var shortTitle: String {
+        switch self {
+        case .nothing: return "Do nothing"
+        case .quit: return "Quit"
+        case .sleep: return "Sleep"
+        case .shutDown: return "Shut down"
+        }
+    }
 }
 
 struct Schedule: Codable, Equatable {
@@ -26,6 +36,11 @@ struct Schedule: Codable, Equatable {
     /// Calendar weekdays, 1 = Sunday.
     var days: Set<Int> = Set(1...7)
     var whenDone: PostQueueAction = .nothing
+
+    var startText: String {
+        let date = Calendar.current.date(bySettingHour: startMinutes / 60, minute: startMinutes % 60, second: 0, of: Date()) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
 }
 
 struct SiteLogin: Codable, Hashable, Identifiable {
@@ -38,6 +53,10 @@ struct SiteLogin: Codable, Hashable, Identifiable {
 
 struct Preferences: Codable, Equatable {
     static let safariUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
+    /// More than any connection, and small enough to count in bytes.
+    static let largestKB = 10_000_000
+    var speedLimitBytes: Int { min(max(1, speedLimitKBps), Self.largestKB) * 1024 }
 
     var downloadFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
     var categories = FileCategory.defaults
@@ -89,10 +108,11 @@ final class SettingsStore {
     @ObservationIgnored var onChange: ((Preferences) -> Void)?
 
     private init() {
-        stored = Self.load()
+        stored = UIRender.isPreview ? Preferences() : Self.load()
     }
 
     private func save() {
+        guard !UIRender.isPreview else { return }
         if let data = try? JSONEncoder().encode(stored) {
             UserDefaults.standard.set(data, forKey: Self.key)
         }

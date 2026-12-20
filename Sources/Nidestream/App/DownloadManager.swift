@@ -71,17 +71,24 @@ final class DownloadManager {
             }
             return DownloadItem(record: record)
         }
-        applySettings()
+        limiter.bytesPerSecond = prefs.speedLimitEnabled ? prefs.speedLimitBytes : 0
         pump()
     }
 
     func applySettings() {
-        limiter.bytesPerSecond = prefs.speedLimitEnabled ? max(1, prefs.speedLimitKBps) * 1024 : 0
+        // A moment later, for while a number is being typed: at the “1” of “1500” a connection would be told to wait a minute.
+        limitChange?.cancel()
+        let change = DispatchWorkItem { [limiter, prefs] in limiter.bytesPerSecond = prefs.speedLimitEnabled ? prefs.speedLimitBytes : 0 }
+        limitChange = change
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: change)
         pump()
     }
 
+    @ObservationIgnored private var limitChange: DispatchWorkItem?
+
     /// Called on quit: running downloads become paused (or queued) and the list is written synchronously.
     func prepareForQuit() {
+        guard !isPreview else { return }
         // A download being saved into place stays "processing", for load() to check next time.
         for item in items where item.record.status.isRunning && !finalizing.contains(item.id) {
             runners[item.id]?.stop()
@@ -90,8 +97,12 @@ final class DownloadManager {
         Persistence.saveDownloads(items.map(\.record), synchronously: true)
     }
 
-    /// Shows sample downloads without loading, saving or running anything. Only for `--render-ui`.
+    /// With sample downloads, nothing is loaded, saved or run.
+    private(set) var isPreview = false
+
+    /// Shows sample downloads. Only for `--render-ui` and `--show-ui`.
     func showPreview(_ samples: [(record: DownloadRecord, speed: Double)]) {
+        isPreview = true
         items = samples.map { sample in
             let item = DownloadItem(record: sample.record)
             item.speed = sample.speed
@@ -225,7 +236,7 @@ final class DownloadManager {
             stopRunner(item)
             runIDs[item.id] = nil
             if item.record.status == .completed {
-                if deleteFiles { try? FileManager.default.trashItem(at: item.record.fileURL, resultingItemURL: nil) }
+                if deleteFiles, !isPreview { try? FileManager.default.trashItem(at: item.record.fileURL, resultingItemURL: nil) }
             } else {
                 removePartialData(item.record)
             }
@@ -234,10 +245,6 @@ final class DownloadManager {
         items.removeAll { ids.contains($0.id) }
         pump()
         save()
-    }
-
-    func removeCompleted() {
-        remove(items.filter { $0.record.status == .completed }, deleteFiles: false)
     }
 
     // MARK: - Newer links
@@ -282,6 +289,14 @@ final class DownloadManager {
             if wasRunning { stopRunner(item) }
             item.record.url = url
             item.record.lastError = nil
+            if item.record.kind == .hls {
+                // The quality chosen before is an address at the old link, and parts of another quality don't fit the new one.
+                item.record.hlsVariantURL = nil
+                item.record.hlsAudioURL = nil
+                item.record.receivedBytes = 0
+                item.parts = nil
+                try? FileManager.default.removeItem(at: item.record.hlsWorkDirectory)
+            }
             if wasRunning || item.record.status == .failed {
                 item.record.status = .queued
                 item.record.startWhenPossible = true
@@ -344,14 +359,20 @@ final class DownloadManager {
     }
 
     private func removePartialData(_ record: DownloadRecord) {
+        guard !isPreview else { return }
         try? FileManager.default.removeItem(at: record.partURL)
         try? FileManager.default.removeItem(at: record.hlsWorkDirectory)
     }
 
     // MARK: - Queue
 
+    /// Downloads that only wait for a free place start before the queue.
+    private static func startsSooner(_ one: DownloadItem, _ other: DownloadItem) -> Bool {
+        (one.record.startWhenPossible ? 0 : 1, one.record.queuePosition) < (other.record.startWhenPossible ? 0 : 1, other.record.queuePosition)
+    }
+
     var queuedItems: [DownloadItem] {
-        items.filter { $0.record.status == .queued }.sorted { $0.record.queuePosition < $1.record.queuePosition }
+        items.filter { $0.record.status == .queued }.sorted(by: Self.startsSooner)
     }
 
     func startQueue() {
@@ -391,10 +412,11 @@ final class DownloadManager {
 
     /// Starts waiting downloads while there are free slots.
     func pump() {
+        guard !isPreview else { return }
         var free = prefs.maxSimultaneous - runningCount
         if free > 0 {
             let waiting = items.filter { $0.record.status == .queued && ($0.record.startWhenPossible || queueRunning) }
-                .sorted { ($0.record.startWhenPossible ? 0 : 1, $0.record.queuePosition) < ($1.record.startWhenPossible ? 0 : 1, $1.record.queuePosition) }
+                .sorted(by: Self.startsSooner)
             for item in waiting where free > 0 {
                 if !item.record.startWhenPossible { queueDidWork = true }
                 launch(item)
@@ -567,7 +589,7 @@ final class DownloadManager {
         let record = item.record
         let id = item.id
         var limiters = [limiter]
-        if let perFile = record.speedLimitKBps, perFile > 0 { limiters.append(RateLimiter(bytesPerSecond: perFile * 1024)) }
+        if let perFile = record.speedLimitKBps, perFile > 0 { limiters.append(RateLimiter(bytesPerSecond: min(perFile, Preferences.largestKB) * 1024)) }
         let sink: @Sendable (RunnerEvent) -> Void = { [weak self] event in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.handle(event, id: id, runID: runID) }
@@ -644,13 +666,13 @@ final class DownloadManager {
         } else {
             item.lastTick = (now, progress.receivedBytes)
         }
-        item.record.receivedBytes = progress.receivedBytes
-        if progress.totalBytes >= 0 { item.record.totalBytes = progress.totalBytes }
+        item.report(receivedBytes: progress.receivedBytes, savedSegments: progress.savedSegments ?? progress.segments)
+        // Set only when they change: it makes everything that shows the record draw again.
+        if progress.totalBytes >= 0, progress.totalBytes != item.record.totalBytes { item.record.totalBytes = progress.totalBytes }
         if let segments = progress.segments { item.liveSegments = segments }
         // Only data known to be on the drive is kept for resuming.
-        if let saved = progress.savedSegments ?? progress.segments { item.record.segments = saved }
-        item.record.resumable = progress.resumable
-        item.activeSegments = progress.activeSegments
+        if progress.resumable != item.record.resumable { item.record.resumable = progress.resumable }
+        if progress.activeSegments != item.activeSegments { item.activeSegments = progress.activeSegments }
         if let done = progress.partsDone, let total = progress.partsTotal, total > 0 { item.parts = (done, total) }
     }
 
@@ -723,6 +745,7 @@ final class DownloadManager {
     }
 
     func save() {
+        guard !isPreview else { return }
         lastSave = Date()
         Persistence.saveDownloads(items.map(\.record))
     }

@@ -4,66 +4,159 @@ import NidestreamCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum AppPage: Hashable { case downloads, finished, queue, settings }
+/// The pages of the main window, in the order of the bar at its foot.
+enum AppPage: CaseIterable, Hashable {
+    case downloads, finished, queue, settings
 
-enum FinishedOrder: String, CaseIterable, Identifiable {
-    case newest = "Newest First", name = "Name", size = "Largest First"
+    var title: String {
+        switch self {
+        case .downloads: return "Downloads"
+        case .finished: return "Finished"
+        case .queue: return "Queue"
+        case .settings: return "Settings"
+        }
+    }
 
-    var id: String { rawValue }
+    /// On the bar.
+    var symbol: String {
+        switch self {
+        case .downloads: return "arrow.down.circle.fill"
+        case .finished: return "checkmark.circle.fill"
+        case .queue: return "list.bullet"
+        case .settings: return "gearshape.fill"
+        }
+    }
+
+    @MainActor func contains(_ item: DownloadItem) -> Bool {
+        let record = item.record
+        switch self {
+        case .downloads: return true
+        case .finished: return record.status == .completed
+        // With what the queue is downloading now.
+        case .queue: return record.status == .queued || (record.status.isRunning && !record.startWhenPossible)
+        case .settings: return false
+        }
+    }
+
+    /// While there is nothing in it.
+    var emptyTitle: String {
+        switch self {
+        case .downloads, .settings: return "No downloads yet"
+        case .finished: return "Nothing finished yet"
+        case .queue: return "The queue is empty"
+        }
+    }
+
+    var emptyHint: String? { self == .queue ? "Choose Add to Queue when you add links, and they wait here." : nil }
+}
+
+extension FileCategory {
+    /// Every kind of file has its colour, wherever it shows.
+    static func colour(of id: String) -> Color {
+        switch id {
+        case "compressed": return Hue.brown
+        case "documents": return Hue.blue
+        case "music": return Hue.pink
+        case "programs": return Hue.purple
+        case "video": return Hue.teal
+        default: return Hue.gray
+        }
+    }
+}
+
+struct DetailsID: Identifiable {
+    let id: UUID
 }
 
 @MainActor @Observable
 final class UIState {
     static let shared = UIState()
     private(set) var page = AppPage.downloads
-    /// The rows that are picked: their details show beside the list, and the Downloads menu acts on them.
+    /// The page of downloads that shows, or that was left for the settings.
+    private(set) var list = AppPage.downloads
+    /// Only this kind of file, or everything.
+    var category: String?
+    /// The rows that are picked, which the toolbar and the Downloads menu act on.
     var selection = Set<UUID>()
     var search = ""
-    var category: String?
-    var order = FinishedOrder.newest
-    /// Counts ⌘F presses, so the search field can take the focus.
-    private(set) var searchRequests = 0
+    var isSearching = false
+    var sortOrder = [KeyPathComparator(\DownloadItem.date, order: .reverse)]
+    /// Whether the main window has the keyboard, with nothing over it. What is picked can't be seen otherwise.
+    var mainWindowIsKey = false
+    /// Too narrow for every column.
+    var isNarrow = false
+    /// The download whose details show over the window.
+    var details: DetailsID?
+    /// A row the table should scroll to. The table clears it.
+    var revealed: UUID?
+    /// The first row in sight when a table went away that will be back, and how much of it was out of sight.
+    @ObservationIgnored var place: (list: AppPage, row: Int, offset: CGFloat)?
+    var settingsTab = SettingsTab.general {
+        didSet { settingsMoveForward = settingsTab.index >= oldValue.index }
+    }
+    /// Which way the pages of Settings slide.
+    private(set) var settingsMoveForward = true
 
-    var selectedItems: [DownloadItem] { DownloadManager.shared.items.filter { selection.contains($0.id) } }
-    var isFiltering: Bool { category != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    var selectedItems: [DownloadItem] { selection.isEmpty ? [] : DownloadManager.shared.items.filter { selection.contains($0.id) } }
+    var isFiltering: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var fileCategory: FileCategory? { category.flatMap { id in SettingsStore.shared.prefs.categories.first { $0.id == id } } }
 
     func go(to page: AppPage) {
         guard page != self.page else { return }
         self.page = page
+        if page != .settings { list = page }
         selection = []
     }
 
-    /// Goes to the page a download is on and picks it, even if a search was hiding it.
-    func show(_ item: DownloadItem) {
-        go(to: item.record.status == .completed ? .finished : .downloads)
+    /// Every download, with nothing filtered out.
+    func showEverything() {
         search = ""
         category = nil
+        go(to: .downloads)
+    }
+
+    /// Picks a download where it can be seen, and shows its details.
+    func show(_ item: DownloadItem) {
+        search = ""
+        if let category, category != item.record.category { self.category = nil }
+        go(to: list.contains(item) ? list : .downloads)
         selection = [item.id]
+        details = DetailsID(id: item.id)
+        place = nil
+        revealed = item.id
     }
 
-    func find() {
-        if page == .queue || page == .settings || (page == .downloads && DownloadManager.shared.unfinishedItems.isEmpty) { go(to: .finished) }
-        searchRequests += 1
-    }
-
-    /// The items a page shows after the search, the category and the order.
-    func filtered(_ items: [DownloadItem], sorted: Bool) -> [DownloadItem] {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        let found = !isFiltering ? items : items.filter { item in
-            guard category == nil || item.record.category == category else { return false }
-            return query.isEmpty || item.record.fileName.localizedCaseInsensitiveContains(query)
-                || item.record.url.absoluteString.localizedCaseInsensitiveContains(query)
+    /// What the table lists: the page, narrowed by the kind of file and the search, in the order picked. The queue keeps its
+    /// own order.
+    var visibleItems: [DownloadItem] {
+        let manager = DownloadManager.shared
+        guard list != .queue else {
+            return narrowed(manager.items.filter { $0.record.status.isRunning && list.contains($0) } + manager.queuedItems)
         }
-        guard sorted else { return found }
-        switch order {
-        case .newest: return found
-        case .name: return found.sorted { $0.record.fileName.localizedStandardCompare($1.record.fileName) == .orderedAscending }
-        case .size: return found.sorted { $0.record.totalBytes > $1.record.totalBytes }
+        let sorted = narrowed(manager.items.filter { list.contains($0) }).sorted(using: sortOrder)
+        guard list == .downloads, sortOrder.first?.keyPath == \DownloadItem.date else { return sorted }
+        // By date, what isn't finished comes first: what is going on, what starts next, then what needs the user. A long
+        // download would sink under everything that finishes meanwhile.
+        let waiting = Set(sorted.filter { $0.record.status == .queued }.map(\.id))
+        return sorted.filter { $0.record.status.isRunning } + manager.queuedItems.filter { waiting.contains($0.id) }
+            + sorted.filter { $0.record.status == .paused || $0.record.status == .failed } + sorted.filter { $0.record.status == .completed }
+    }
+
+    private func narrowed(_ items: [DownloadItem]) -> [DownloadItem] {
+        matches(category == nil ? items : items.filter { $0.record.category == category })
+    }
+
+    func matches(_ items: [DownloadItem]) -> [DownloadItem] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return items }
+        return items.filter {
+            $0.record.fileName.localizedCaseInsensitiveContains(query) || $0.record.url.absoluteString.localizedCaseInsensitiveContains(query)
         }
     }
 }
 
-/// Shared by the pages, context menus, menu bar and keyboard shortcuts.
+/// Shared by the toolbar, context menus, menu bar and keyboard shortcuts.
 @MainActor
 enum Actions {
     private static var manager: DownloadManager { .shared }
@@ -75,8 +168,21 @@ enum Actions {
     static func open(_ ids: Set<UUID>) {
         let targets = items(ids)
         let finished = targets.filter { $0.record.status == .completed }
-        if finished.isEmpty, let first = targets.first { UIState.shared.show(first) }
+        if finished.isEmpty, ids.count == 1 { showDetails(ids) }
         for item in finished { NSWorkspace.shared.open(item.record.fileURL) }
+    }
+
+    /// Shows the details of a download over the main window, without disturbing a search or a page that lists it.
+    static func showDetails(_ ids: Set<UUID>) {
+        let ui = UIState.shared
+        guard let item = items(ids).first else { return }
+        if ui.visibleItems.contains(where: { $0.id == item.id }) {
+            ui.go(to: ui.list)
+            ui.details = DetailsID(id: item.id)
+        } else {
+            ui.show(item)
+        }
+        WindowPresenter.showMain()
     }
 
     static func reveal(_ ids: Set<UUID>) {
@@ -100,8 +206,8 @@ enum Actions {
         guard !targets.isEmpty else { return }
         let alert = NSAlert()
         alert.messageText = targets.count == 1 ? "Remove “\(targets[0].record.fileName)”?" : "Remove \(targets.count) downloads?"
-        alert.informativeText = targets.allSatisfy { $0.record.status == .completed }
-            ? "They leave this list. The files stay on your Mac." : "Unfinished downloads lose their partial data."
+        alert.informativeText = !targets.allSatisfy { $0.record.status == .completed } ? "Unfinished downloads lose their partial data."
+            : targets.count == 1 ? "It leaves this list. The file stays on your Mac." : "They leave this list. The files stay on your Mac."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         if targets.contains(where: { $0.record.status == .completed }) {
@@ -222,8 +328,12 @@ enum WindowPresenter {
         present(key: "grabber", title: "Site Grabber", resizable: true) { close in GrabberView(close: close) }
     }
 
-    static func showScheduler() { showMain(page: .queue) }
-    static func showSettings() { showMain(page: .settings) }
+    static func showSettings(tab: SettingsTab? = nil) {
+        if let tab { UIState.shared.settingsTab = tab }
+        showMain(page: .settings)
+    }
+
+    static func showScheduler() { showSettings(tab: .schedule) }
 
     static func showLinkPicker(_ links: [FoundLink], context: LinkContext) {
         let title = context.isMedia ? "Media Found" : "Select Links"
@@ -249,7 +359,7 @@ enum WindowPresenter {
         }
         var style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView]
         if resizable { style.formUnion([.resizable, .miniaturizable]) }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400), styleMask: style, backing: .buffered, defer: false)
+        let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 400), styleMask: style, backing: .buffered, defer: false)
         window.title = title
         window.titlebarAppearsTransparent = true
         window.backgroundColor = NSColor(Mercury.page)
@@ -291,4 +401,9 @@ enum WindowPresenter {
         window.orderFrontRegardless()
         NSApp.activate()
     }
+}
+
+/// Escape closes it, also where there is no Cancel button.
+private final class DialogWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) { performClose(sender) }
 }
