@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a download's cookies may go.
+/// Where a download's cookies may go, and its login, which follows the same rule.
 ///
 /// The browser hands over the cookies it holds for one address, but a playlist or a redirect can
 /// name any server. The cookies go along only to the same site: the same host, or one that shares
@@ -19,9 +19,16 @@ public struct CookieScope: Sendable {
         self.source = source
     }
 
-    public func covers(_ url: URL) -> Bool {
-        guard let from = Self.host(of: source), let to = Self.host(of: url) else { return false }
-        if source.scheme?.lowercased() == "https", url.scheme?.lowercased() != "https" { return false }
+    public func covers(_ url: URL) -> Bool { covers(scheme: url.scheme, host: url.host) }
+
+    /// Whether the server that asks for a login is on the site. A proxy on the way there never is.
+    func covers(_ space: URLProtectionSpace) -> Bool {
+        !space.isProxy() && covers(scheme: space.protocol, host: space.host)
+    }
+
+    private func covers(scheme: String?, host: String?) -> Bool {
+        guard let from = Self.plain(source.host), let to = Self.plain(host) else { return false }
+        if source.scheme?.lowercased() == "https", scheme?.lowercased() != "https" { return false }
         if from == to { return true }
         guard Self.knowsSharedSuffixes, let site = Self.site(of: from) else { return false }
         return site == Self.site(of: to)
@@ -46,8 +53,8 @@ public struct CookieScope: Sendable {
 
     // MARK: Sites
 
-    private static func host(of url: URL) -> String? {
-        guard var host = url.host?.lowercased() else { return nil }
+    private static func plain(_ host: String?) -> String? {
+        guard var host = host?.lowercased() else { return nil }
         if host.hasSuffix(".") { host.removeLast() }
         return host.isEmpty ? nil : host
     }

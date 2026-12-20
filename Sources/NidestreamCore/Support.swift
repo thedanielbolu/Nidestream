@@ -157,13 +157,13 @@ public enum FileUtils {
 }
 
 /// Keeps a download's cookies on their own site when a server redirects, and answers HTTP auth
-/// challenges with its username/password, if it has one.
+/// challenges from that site with its username/password, if it has one.
 public final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let source: URL
     private let headers: [String: String]
     private let credential: URLCredential?
 
-    /// `headers` are the download's own, and `source` the address their cookies were read for.
+    /// `headers` are the download's own, and `source` the address their cookies and the login are for.
     public init(source: URL, headers: [String: String], credential: URLCredential? = nil) {
         self.source = source
         self.headers = headers
@@ -177,14 +177,28 @@ public final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecked
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                            completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if let credential, Self.acceptsPassword(challenge), challenge.previousFailureCount == 0 {
-            completionHandler(.useCredential, credential)
-        } else {
-            completionHandler(.performDefaultHandling, nil)
-        }
+        let login = Self.login(credential, for: source, answering: challenge)
+        completionHandler(login == nil ? .performDefaultHandling : .useCredential, login)
     }
 
-    static func acceptsPassword(_ challenge: URLAuthenticationChallenge) -> Bool {
+    /// `credential`, if `challenge` asks for a password, for the first time, on the website of `source`.
+    /// After a redirect it can be any server that asks.
+    static func login(_ credential: URLCredential?, for source: URL, answering challenge: URLAuthenticationChallenge) -> URLCredential? {
+        guard acceptsPassword(challenge), challenge.previousFailureCount == 0, CookieScope(source).covers(challenge.protectionSpace) else { return nil }
+        return credential
+    }
+
+    func error(for response: HTTPURLResponse) -> DownloadError { Self.error(for: response, source: source, credential: credential) }
+
+    /// What to report for an answer that isn't the file.
+    static func error(for response: HTTPURLResponse, source: URL, credential: URLCredential?) -> DownloadError {
+        if response.statusCode == 401, credential != nil, let url = response.url, !CookieScope(source).covers(url) {
+            return .loginNotSent("\(url.scheme ?? "http")://\(url.host ?? "")")
+        }
+        return .http(response.statusCode)
+    }
+
+    private static func acceptsPassword(_ challenge: URLAuthenticationChallenge) -> Bool {
         let method = challenge.protectionSpace.authenticationMethod
         return [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM,
                 NSURLAuthenticationMethodNegotiate, NSURLAuthenticationMethodDefault].contains(method)

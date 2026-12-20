@@ -183,6 +183,8 @@ public let defaultCaptureExtensions: [String] = [
 
 public enum DownloadError: Error, LocalizedError, Equatable, Sendable {
     case http(Int)
+    /// A redirect led to this website, which asks for a login. The download's own isn't for it.
+    case loginNotSent(String)
     case invalidResponse
     case incomplete
     case fileChanged
@@ -200,6 +202,8 @@ public enum DownloadError: Error, LocalizedError, Equatable, Sendable {
         case .http(let code):
             let reason = HTTPURLResponse.localizedString(forStatusCode: code).capitalized
             return "The server responded with HTTP \(code) (\(reason))."
+        case .loginNotSent(let website):
+            return "The link leads to \(website), which asks for a login. This download’s login is only sent to the website in its address."
         case .invalidResponse: return "The server sent an unexpected response."
         case .incomplete: return "The connection closed before all data arrived."
         case .fileChanged: return "The file changed on the server. Restart the download."

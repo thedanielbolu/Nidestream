@@ -48,6 +48,26 @@ import Testing
         #expect(!CookieScope(try #require(URL(string: source))).covers(try #require(URL(string: target))))
     }
 
+    @Test(arguments: [
+        ("https://www.example.com/a", "cdn.example.com", "https", true),
+        ("https://www.example.com:8443/a", "www.example.com", "https", true),
+        ("http://www.example.com/a", "www.example.com", "http", true),
+        ("http://www.example.com/a", "www.example.com", "https", true),
+        ("http://[::1]/a", "::1", "http", true),
+        ("https://www.example.com/a", "www.example.net", "https", false),
+        ("https://one.github.io/a", "two.github.io", "https", false),
+        ("https://www.example.com/a", "www.example.com", "http", false),
+    ])
+    func loginsFollowTheSameRule(_ source: String, _ host: String, _ scheme: String, _ isCovered: Bool) throws {
+        let scope = CookieScope(try #require(URL(string: source)))
+        let space = URLProtectionSpace(host: host, port: 443, protocol: scheme, realm: "files", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        #expect(scope.covers(space) == isCovered)
+        // A proxy asks for its own login, even one with a name on the same site.
+        let proxy = URLProtectionSpace(proxyHost: host, port: 8080, type: NSURLProtectionSpaceHTTPProxy, realm: "proxy",
+                                       authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        #expect(!scope.covers(proxy))
+    }
+
     /// A playlist can name a host with thousands of labels, and each one takes a question to the cookie store.
     @Test func absurdlyLongNamesAreAnsweredAtOnce() throws {
         let scope = CookieScope(try #require(URL(string: "https://www.example.com/a")))
@@ -72,6 +92,7 @@ import Testing
 @Suite final class CookieRequestTests {
     let work = FileManager.default.temporaryDirectory.appendingPathComponent("nidestream-cookies-\(UUID().uuidString)", isDirectory: true)
     let headers = ["Cookie": "session=1", "User-Agent": "Test"]
+    let login = URLCredential(user: "me", password: "secret", persistence: .forSession)
 
     init() throws { try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true) }
 
@@ -156,6 +177,50 @@ import Testing
         #expect(result == .completed(outputs: []))
         #expect(try String(contentsOf: part, encoding: .utf8) == "content")
         #expect(web.requests.map(\.cookie) == ["session=1", "session=1", nil])
+    }
+
+    @Test func loginsAnswerTheirOwnSiteAfterARedirect() async throws {
+        let web = try await FakeWeb([
+            "http://www.example.com/file": .redirect("http://cdn.example.com/file.zip"),
+            "http://cdn.example.com/file.zip": .locked(Data("content".utf8)),
+        ])
+        let source = try #require(URL(string: "http://www.example.com/file"))
+        let probe = try await Prober.probe(url: source, headers: headers, credential: login, proxy: web.proxy)
+        #expect(probe.totalBytes == 7)
+        let part = work.appendingPathComponent("file.zip.nidestream")
+        let job = HTTPJob(url: source, headers: headers, partURL: part, totalBytes: 7, resumable: false, credential: login, maxRetries: 0, proxy: web.proxy)
+        #expect(await finish { SegmentedDownloader(job: job, limiters: [], onEvent: $0) } == .completed(outputs: []))
+        #expect(try String(contentsOf: part, encoding: .utf8) == "content")
+        #expect(web.requests.filter { $0.login == "me:secret" }.map(\.url) == Array(repeating: "http://cdn.example.com/file.zip", count: 2))
+    }
+
+    /// The first site gets the login it asks for, then sends the download to one that asks as well.
+    @Test func loginsStayBehindOnARedirect() async throws {
+        let web = try await FakeWeb([
+            "http://www.example.com/file": .lockedRedirect("http://files.example.net/file.zip"),
+            "http://files.example.net/file.zip": .locked(Data("content".utf8)),
+        ])
+        let source = try #require(URL(string: "http://www.example.com/file"))
+        let refused = DownloadError.loginNotSent("http://files.example.net")
+        await #expect(throws: refused) { try await Prober.probe(url: source, headers: self.headers, credential: self.login, proxy: web.proxy) }
+        let job = HTTPJob(url: source, headers: headers, partURL: work.appendingPathComponent("file.zip.nidestream"), totalBytes: 7,
+                          resumable: false, credential: login, maxRetries: 0, proxy: web.proxy)
+        let result = await finish { SegmentedDownloader(job: job, limiters: [], onEvent: $0) }
+        #expect(result == .failed(try #require(refused.errorDescription)))
+        #expect(web.requests.contains { $0.url == source.absoluteString && $0.login == "me:secret" })
+        let elsewhere = web.requests.filter { $0.url == "http://files.example.net/file.zip" }
+        #expect(!elsewhere.isEmpty && elsewhere.allSatisfy { $0.login == nil })
+    }
+
+    @Test func aMissingOrWrongLoginIsReportedAsSuch() async throws {
+        let web = try await FakeWeb([
+            "http://www.example.com/file": .redirect("http://files.example.net/file.zip"),
+            "http://files.example.net/file.zip": .locked(Data("content".utf8)),
+        ])
+        let source = try #require(URL(string: "http://www.example.com/file")), locked = try #require(URL(string: "http://files.example.net/file.zip"))
+        await #expect(throws: DownloadError.http(401)) { try await Prober.probe(url: source, headers: self.headers, proxy: web.proxy) }
+        let wrong = URLCredential(user: "me", password: "wrong", persistence: .forSession)
+        await #expect(throws: DownloadError.http(401)) { try await Prober.probe(url: locked, headers: self.headers, credential: wrong, proxy: web.proxy) }
     }
 
     private func finish(_ make: (@escaping @Sendable (RunnerEvent) -> Void) -> DownloadRunner) async -> RunnerResult {
@@ -299,6 +364,9 @@ private final class FakeWeb: @unchecked Sendable {
     enum Page: Sendable {
         case data(Data)
         case redirect(String)
+        /// These two want the login `me:secret` first.
+        case locked(Data)
+        case lockedRedirect(String)
 
         static func text(_ text: String) -> Page { .data(Data(text.utf8)) }
     }
@@ -307,6 +375,7 @@ private final class FakeWeb: @unchecked Sendable {
         var url: String
         var cookie: String?
         var userAgent: String?
+        var login: String?
     }
 
     let pages: [String: Page]
@@ -365,11 +434,19 @@ private final class FakeWeb: @unchecked Sendable {
                 .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
         }
         let url = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? ""
-        lock.withLock { received.append(Request(url: url, cookie: header("Cookie"), userAgent: header("User-Agent"))) }
-        var reply: Data
-        switch pages[url] {
+        let login = header("Authorization").flatMap { Data(base64Encoded: String($0.dropFirst("Basic ".count))) }.map { String(decoding: $0, as: UTF8.self) }
+        lock.withLock { received.append(Request(url: url, cookie: header("Cookie"), userAgent: header("User-Agent"), login: login)) }
+        var page = pages[url], reply: Data
+        switch page {
+        case .locked(let body) where login == "me:secret": page = .data(body)
+        case .lockedRedirect(let target) where login == "me:secret": page = .redirect(target)
+        default: break
+        }
+        switch page {
         case .data(let body): reply = Data("HTTP/1.1 200 OK\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + body
         case .redirect(let target): reply = Data("HTTP/1.1 302 Found\r\nLocation: \(target)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+        case .locked, .lockedRedirect:
+            reply = Data("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"files\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
         case nil: reply = Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
         }
         connection.send(content: reply, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })

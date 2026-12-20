@@ -424,7 +424,8 @@ public final class SegmentedDownloader: NSObject, DownloadRunner, URLSessionData
         schedule()
     }
 
-    private func handleBadStatus(_ index: Int, status: Int) {
+    private func handleBadStatus(_ index: Int, _ response: HTTPURLResponse) {
+        let status = response.statusCode
         trace("segment \(index) got HTTP \(status) with \(connections.count) connections")
         if [403, 429, 503].contains(status), connections.count > 1 {
             // The server limits parallel connections: settle for what it tolerates.
@@ -436,7 +437,7 @@ public final class SegmentedDownloader: NSObject, DownloadRunner, URLSessionData
             queue.asyncAfter(deadline: .now() + 2) { [weak self] in self?.schedule() }
             return
         }
-        failSegment(index, DownloadError.http(status))
+        failSegment(index, RequestDelegate.error(for: response, source: job.url, credential: job.credential))
     }
 
     /// The server ignored our Range header (or If-Range found a changed file) and is sending the
@@ -499,7 +500,7 @@ public final class SegmentedDownloader: NSObject, DownloadRunner, URLSessionData
             completionHandler(.allow)
         default:
             completionHandler(.cancel)
-            handleBadStatus(index, status: http.statusCode)
+            handleBadStatus(index, http)
         }
     }
 
@@ -583,11 +584,8 @@ public final class SegmentedDownloader: NSObject, DownloadRunner, URLSessionData
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                            completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if let credential = job.credential, RequestDelegate.acceptsPassword(challenge), challenge.previousFailureCount == 0 {
-            completionHandler(.useCredential, credential)
-        } else {
-            completionHandler(.performDefaultHandling, nil)
-        }
+        let login = RequestDelegate.login(job.credential, for: job.url, answering: challenge)
+        completionHandler(login == nil ? .performDefaultHandling : .useCredential, login)
     }
 
     // MARK: - Disk

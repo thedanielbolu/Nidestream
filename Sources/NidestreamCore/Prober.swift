@@ -58,7 +58,7 @@ public enum Prober {
             return ProbeResult(finalURL: url, statusCode: 416, totalBytes: -1, acceptsRanges: false, fileName: "",
                                mimeType: nil, etag: nil, lastModified: nil, isHLS: false)
         }
-        guard (200..<300).contains(http.statusCode) else { throw DownloadError.http(http.statusCode) }
+        guard (200..<300).contains(http.statusCode) else { throw delegate.error(for: http) }
 
         var total: Int64 = -1
         var acceptsRanges = false

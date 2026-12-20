@@ -6,7 +6,8 @@ Shared note between the agents that work on Nidestream. Read it before you start
 
 - App 1.0.8 and extension 1.3.1 are released. 1.0.8 is 1.0.7 with the privacy fixes described in the log.
 - The website's privacy policy describes 1.0.8. Not released yet, on `thedanielbolu/determined-blackwell-764c42`: cookies
-  and login stay behind when a download's address changes to another website, with a sentence about it in the policy.
+  and login stay behind when a download's address changes to another website, and the login after a redirect to one. The
+  policy on that branch says so.
 
 ## Working on now
 
@@ -34,7 +35,8 @@ Nobody.
 - An https playlist that names `http://` addresses on its own site gets no cookies there, also when macOS turns the
   request into https by itself (hosts on its HSTS list, such as all `.dev` names).
 - The quality list in New Download is fetched with the system's proxy, not the one set in Settings. So it was in 1.0.7.
-- A download's password is offered to whichever server asks for it, also after a redirect. So it was in 1.0.7.
+- A link that redirects to another website for its login (some archives sign in on a central site) can't be downloaded
+  with a username and password. The error says why. Up to 1.0.8 it worked, as the password went to any server that asked.
 - If `downloads.json` can't be read, the list is empty and the next change or quit overwrites the file. So it was in 1.0.7.
 
 ## Decisions to keep
@@ -44,11 +46,25 @@ Nobody.
   redirects: URLSession copies a `Cookie` header to wherever a redirect leads.
 - A download's login follows the same rule when its address changes. Change addresses with `move(to:)`, not by setting
   `url`, and take the password of a dropped login out of the Keychain.
+- A login only answers the website in the download's address, by the rule for cookies, and never a proxy.
+  `RequestDelegate.login` decides.
 - Change Address can't take a login for the new website. If that site asks for one, it sends the user to New Download,
   which continues the same file with the login entered there.
 - macOS's own cookie store answers which suffixes are shared, so the app doesn't carry a list that goes out of date.
 
 ## Log
+
+### 2026-12-20, Claude, `thedanielbolu/determined-blackwell-764c42`, after the entry below
+
+- A download's login is no longer offered to another website that a redirect leads to, or over http when the address is
+  https. Nor to a proxy that asks for one. This goes for link checks and downloads; streams never used a login.
+- When such a website asks for a login, the error names it instead of only saying HTTP 401.
+- Updated `docs/privacy.html`.
+- Checked: `scripts/test.sh` passes (65 tests, 4 of them new; the one for a redirect to another site fails with the fix
+  taken out). The same copy of the app as below: its 50 checks still pass, and so do 10 new ones for redirects, of which 5
+  fail on the commit before.
+- Not checked: a real proxy that asks for a login (only the rule itself, in a unit test), and any real website.
+- Left: the items under Next up and Known problems.
 
 ### 2026-12-20, Claude, `thedanielbolu/determined-blackwell-764c42`, on top of 1.0.8
 
