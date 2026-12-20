@@ -24,7 +24,7 @@
 
   <main class="doc">
     <h1>Privacy policy</h1>
-    <p class="updated">Last updated: October 24, 2026</p>
+    <p class="updated">Last updated: December 20, 2026</p>
 
     <p>Nidestream is a download manager for macOS. It has two parts: the <strong>Nidestream app</strong> and the
       <strong>Nidestream Integration</strong> browser extension for Chrome, Firefox and other browsers.</p>
@@ -34,29 +34,48 @@
       Everything the browser extension handles goes only to the Nidestream app on your own Mac.</p>
 
     <h2>What the browser extension handles, and why</h2>
-    <p>When you download something, or choose a Nidestream option from the right-click menu, the extension passes the
-      following to the Nidestream app running on the same computer (over the local address <code>127.0.0.1</code>,
+    <p>When you download something, or choose a Nidestream option from the right-click menu or the extension's popup, the
+      extension passes the following to the Nidestream app running on the same computer (over the local address <code>127.0.0.1</code>,
       which never leaves your Mac):</p>
     <ul>
       <li>the address of the file, and the address and title of the page it came from;</li>
       <li>the file's name, size and type, as reported by the browser;</li>
-      <li>the cookies the browser holds for the file's address, so downloads that need you to be signed in still work;</li>
+      <li>the cookies the browser holds for the file's address or, when you ask for a list of links or videos to pick
+        from, for the sites they are on (25 at most), so downloads that need you to be signed in still work;</li>
+      <li>when you choose to download all or selected links, the addresses and text of the links, images and media on
+        that page, so you can pick from them;</li>
       <li>your browser's user agent string, so the server sends the same file it would send the browser.</li>
     </ul>
     <p>To show videos you can download, the extension notes the address, type and size of video and audio files that
-      pages load, for the tab you're on. It never reads their contents. This list is kept in the browser's temporary
-      storage and cleared when you leave the page.</p>
+      pages load, for each open tab. It never reads their contents. This list is kept in the browser's temporary
+      storage, and a tab's part of it is cleared when you leave the page or close the tab. When you open the extension's
+      popup, it sends the app the addresses found on that tab, to show which ones Nidestream already has.</p>
+    <p>Each time the extension starts, which happens often while you browse, it also tells the app which browser it is
+      in and its own version, so the app can show that they are connected.</p>
     <p>If the Nidestream app isn't running when a download begins, the extension asks the browser to start it, using
       the browser's native messaging feature and a small registration file the app writes for each browser on your Mac.
       That request contains no data from the browser; the app's answer only says whether it started.</p>
     <p>The extension sends nothing to the developer or to any other server.</p>
+    <p>The use of information received from Google APIs will adhere to the
+      <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store User Data
+      Policy</a>, including the Limited Use requirements. Nidestream uses this information only to find and download the
+      files you ask for.</p>
 
     <h2>What the app stores</h2>
-    <p>The Nidestream app keeps your download list (addresses, file names, progress, and the cookies needed to resume
-      unfinished downloads) in <code>~/Library/Application Support/Nidestream</code> on your Mac, readable only by your
-      user account. Cookies are deleted from the list when a download finishes. Passwords you enter for sites are
-      stored in your macOS Keychain. Removing a download removes its data.</p>
-    <p>The app connects to the internet only to download the files you ask for, using the addresses you gave it.</p>
+    <p>The Nidestream app keeps your download list (file and page addresses, page titles, file names, progress, your
+      browser's user agent string, a user name you enter, and the cookies needed to resume unfinished downloads) in <code>~/Library/Application Support/Nidestream</code> on your Mac, readable only by your
+      user account. Cookies are deleted from the list when a download finishes. A password you enter
+      for a download is stored in your macOS Keychain. Removing a download removes its data, including that password.
+      Website logins saved in version 1.0.6 or earlier stay in the Keychain until you remove them in Settings → Network.</p>
+    <p>The app also notes which browsers have the extension and when each last connected, and keeps a short log of the
+      extension's requests, without download addresses or cookies, in <code>~/Library/Logs/Nidestream</code>.</p>
+
+    <h2>When the app connects to the internet</h2>
+    <p>Only to check and download files, and to read the pages you scan with Site Grabber. It sends the cookies, page
+      address and user agent that came with a download along with its requests for that file.</p>
+    <p>When you copy a link to a file, the app asks that server for the file's name and size and offers to download it.
+      You can turn this off in Settings → General. When you open New Download, a web link on the clipboard is filled in
+      and checked the same way.</p>
 
     <h2>Changes</h2>
     <p>If this policy changes, the new version will be published at this address with a new date.</p>

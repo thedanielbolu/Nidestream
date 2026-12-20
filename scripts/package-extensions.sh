@@ -29,9 +29,9 @@ else:
     manifest["browser_specific_settings"] = {"gecko": {
         "id": "integration@nidestream.app",
         "strict_min_version": "140.0",
-        # Everything the extension sends goes to the Nidestream app on the same Mac
-        # (127.0.0.1), never to the developer or anyone else.
-        "data_collection_permissions": {"required": ["none"]},
+        # All it sends goes to the Nidestream app on the same Mac (127.0.0.1), never to the developer. Mozilla's
+        # policies count what leaves the browser for another app too: page addresses, and links, titles and cookies.
+        "data_collection_permissions": {"required": ["browsingActivity", "websiteContent"]},
     }}
 json.dump(manifest, open(path, "w"), indent=2)
 open(path, "a").write("\n")

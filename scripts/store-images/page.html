@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sunrise timelapse</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { padding: 26px 30px; background: #fff; color: #10233d; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  p { font-size: 14px; color: #5b6575; margin-bottom: 18px; }
+  .player { width: 348px; height: 196px; position: relative; }
+  video { display: block; width: 100%; height: 100%; border-radius: 10px; background: radial-gradient(circle at 30% 30%, #3d6da8, #142a4a 70%); }
+  .play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(255,255,255,0.85); }
+  .play::after { content: ""; position: absolute; left: 26px; top: 20px; border-left: 18px solid #142a4a; border-top: 12px solid transparent; border-bottom: 12px solid transparent; }
+  .files { margin-top: 18px; font-size: 14px; color: #1a7fd6; line-height: 1.9; }
+</style>
+</head>
+<body>
+  <h1>Sunrise timelapse</h1>
+  <p>4K footage · 3 minutes</p>
+  <div class="player"><video></video><div class="play"></div></div>
+  <div class="files">sunrise-4k.mp4<br>sunrise-1080p.mp4<br>footage-license.pdf</div>
+  <!-- The extension's real in-page button, with the pointer over the video. -->
+  <script src="sample.js"></script>
+  <script src="content.js"></script>
+  <script>
+    document.querySelector(".player").dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 120, clientY: 160 }));
+  </script>
+</body>
+</html>
