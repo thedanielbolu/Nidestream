@@ -236,6 +236,64 @@ import Testing
     }
 }
 
+/// Pointing a download at another address: its cookies and login were given for the old one.
+@Suite struct MovedDownloadTests {
+    private func record(_ address: String) throws -> DownloadRecord {
+        var record = DownloadRecord(url: try #require(URL(string: address)), fileName: "file.zip", directory: URL(fileURLWithPath: "/tmp"))
+        record.status = .paused
+        record.totalBytes = 5000
+        record.receivedBytes = 1000
+        record.segments = [Segment(id: 0, start: 0, end: 4999, received: 1000)]
+        record.cookies = "session=1"
+        record.username = "me"
+        record.referrer = "https://www.example.com/page"
+        return record
+    }
+
+    @Test(arguments: ["https://www.example.com/a", "https://www.example.com/a?token=fresh", "https://cdn.example.com/b"])
+    func cookiesAndLoginStayOnTheSameSite(_ address: String) throws {
+        let target = try #require(URL(string: address))
+        var expected = try record("https://www.example.com/a")
+        var moved = expected
+        moved.move(to: target)
+        expected.url = target
+        #expect(moved == expected)
+    }
+
+    @Test(arguments: [
+        ("https://www.example.com/a", "https://www.example.net/a"),
+        ("https://one.github.io/a", "https://two.github.io/a"),
+        ("https://www.example.com/a", "http://www.example.com/a"),
+    ])
+    func cookiesAndLoginStayBehindOnAnotherSite(_ old: String, _ new: String) throws {
+        let target = try #require(URL(string: new))
+        var expected = try record(old)
+        var moved = expected
+        moved.move(to: target)
+        expected.url = target
+        expected.cookies = nil
+        expected.username = nil
+        #expect(moved == expected, "and nothing else changes")
+        // Going back doesn't bring them back.
+        moved.move(to: try #require(URL(string: old)))
+        #expect(moved.cookies == nil && moved.username == nil)
+    }
+
+    @Test func aNewerLinkOnAnotherSiteKeepsOnlyTheProgress() throws {
+        let old = try record("https://www.example.com/a")
+        let target = try #require(URL(string: "https://files.example.net/a"))
+        let probe = ProbeResult(finalURL: target, statusCode: 206, totalBytes: 5000, acceptsRanges: true, fileName: "file.zip",
+                                mimeType: nil, etag: "\"new\"", lastModified: nil, isHLS: false)
+        let updated = LinkRefresh.refreshed(old, with: probe, url: target)
+        #expect(updated.url == target && updated.segments == old.segments && updated.receivedBytes == 1000)
+        #expect(updated.cookies == nil && updated.username == nil)
+
+        let sibling = try #require(URL(string: "https://cdn.example.com/a"))
+        let same = LinkRefresh.refreshed(old, with: probe, url: sibling)
+        #expect(same.cookies == "session=1" && same.username == "me")
+    }
+}
+
 /// An HTTP proxy that answers for every host itself, from `pages`, and notes what it was asked.
 private final class FakeWeb: @unchecked Sendable {
     enum Page: Sendable {

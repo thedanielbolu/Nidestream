@@ -16,9 +16,10 @@ public enum LinkRefresh {
     /// The download pointed at the new link. Progress is kept; the old server's fingerprint
     /// (ETag / Last-Modified) is replaced, because a different server or CDN node reports its own
     /// and sending the old one in `If-Range` would make the server resend the whole file.
+    /// Cookies and login only go along to the same website.
     public static func refreshed(_ record: DownloadRecord, with probe: ProbeResult, url: URL) -> DownloadRecord {
         var updated = record
-        updated.url = url
+        updated.move(to: url)
         updated.etag = probe.etag
         updated.lastModified = probe.lastModified
         updated.mimeType = probe.mimeType ?? record.mimeType

@@ -23,6 +23,12 @@ struct NewDownload {
     var mimeType: String?
     /// When the link turns out to serve a file that's already partly downloaded, continue that download.
     var continueExisting = true
+
+    /// Points it at another address. The cookies came with the first one, so they stay only on the same website.
+    mutating func move(to url: URL) {
+        if !CookieScope(self.url).covers(url) { cookies = nil }
+        self.url = url
+    }
 }
 
 @MainActor @Observable
@@ -260,6 +266,7 @@ final class DownloadManager {
                 Keychain.set(password, account: Keychain.downloadAccount(item.id))
             }
         }
+        forgetDroppedLogin(of: record)
         record.status = .queued
         record.startWhenPossible = true
         item.record = record
@@ -281,7 +288,8 @@ final class DownloadManager {
             // Nothing downloaded yet, so there's no progress to protect.
             let wasRunning = item.record.status.isRunning
             if wasRunning { stopRunner(item) }
-            item.record.url = url
+            item.record.move(to: url)
+            forgetDroppedLogin(of: item.record)
             item.record.lastError = nil
             if item.record.kind == .hls {
                 // The quality chosen before is an address at the old link, and parts of another quality don't fit the new one.
@@ -299,8 +307,12 @@ final class DownloadManager {
             save()
             return .replaced
         }
+        // Checked the way it would continue: on another website, without the cookies and login of the old one.
+        var moved = item.record
+        moved.move(to: url)
+        let isSameSite = CookieScope(item.record.url).covers(url)
         do {
-            let probe = try await Prober.probe(url: url, headers: requestHeaders(for: item.record), credential: credential(for: item.record),
+            let probe = try await Prober.probe(url: url, headers: requestHeaders(for: moved), credential: credential(for: moved),
                                                proxy: prefs.proxy, timeout: TimeInterval(prefs.timeoutSeconds))
             // The user vouches for this link, so only the size and resume support have to match, not the name.
             var named = probe
@@ -312,6 +324,10 @@ final class DownloadManager {
             }
             continueDownload(item, with: url, probe: probe)
             return .continued
+        } catch DownloadError.http(401) where !isSameSite {
+            // “Login…” belongs to the address the download still has, so that's no way to enter one for the new website.
+            return .rejected("That website asks for a login. Add the link in New Download, with the login under More Options, "
+                + "and it continues from what’s already saved.")
         } catch {
             return .rejected((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
@@ -343,6 +359,11 @@ final class DownloadManager {
             Keychain.delete(account: Keychain.downloadAccount(item.id))
         }
         save()
+    }
+
+    /// A login that didn't go along to another website leaves no password behind.
+    private func forgetDroppedLogin(of record: DownloadRecord) {
+        if record.username == nil { Keychain.delete(account: Keychain.downloadAccount(record.id)) }
     }
 
     private func stopRunner(_ item: DownloadItem) {

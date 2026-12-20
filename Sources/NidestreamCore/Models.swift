@@ -97,6 +97,17 @@ public struct DownloadRecord: Codable, Sendable, Identifiable, Equatable {
         return lastModified
     }
 
+    /// Points the download at another address. Its cookies and login were given for the old one, so they
+    /// stay only on the same website (see `CookieScope`). Whoever calls this takes the password of a
+    /// dropped `username` out of the Keychain.
+    public mutating func move(to url: URL) {
+        if !CookieScope(self.url).covers(url) {
+            cookies = nil
+            username = nil
+        }
+        self.url = url
+    }
+
     /// Marks the download finished and drops what only an unfinished one needs, the browser's cookies included.
     public mutating func markCompleted() {
         status = .completed

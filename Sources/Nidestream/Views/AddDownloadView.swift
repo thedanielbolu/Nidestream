@@ -19,6 +19,8 @@ struct AddDownloadView: View {
     @State private var referrer: String
     @State private var username = ""
     @State private var password = ""
+    /// The address the login was typed for.
+    @State private var loginURL: URL?
     @State private var speedLimit = ""
     @State private var showAdvanced = false
     @State private var probe: ProbeState = .idle
@@ -58,6 +60,22 @@ struct AddDownloadView: View {
         guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return nil }
         return url
+    }
+
+    /// What this window was opened with, for the address as it is now.
+    private func source(for url: URL) -> NewDownload {
+        var source = base ?? NewDownload(url: url)
+        source.move(to: url)
+        return source
+    }
+
+    /// The login to check `url` with. Links are checked by themselves while the address is edited, so a
+    /// login typed for one website isn't offered to another until the user adds the download.
+    private func loginForCheck(of url: URL) -> URLCredential? {
+        guard !username.isEmpty else { return nil }
+        let typedFor = loginURL ?? url
+        loginURL = typedFor
+        return CookieScope(typedFor).covers(url) ? URLCredential(user: username, password: password, persistence: .forSession) : nil
     }
 
     private var isHLS: Bool {
@@ -131,6 +149,7 @@ struct AddDownloadView: View {
             }
         }
         .task(id: address) { await check() }
+        .onChange(of: [username, password]) { loginURL = url }
     }
 
     @ViewBuilder private var summary: some View {
@@ -172,10 +191,9 @@ struct AddDownloadView: View {
         probe = .checking
         var headers = ["User-Agent": base?.userAgent ?? SettingsStore.shared.prefs.userAgent, "Accept": "*/*"]
         if !referrer.isEmpty { headers["Referer"] = referrer }
-        if let cookies = base?.cookies { headers["Cookie"] = cookies }
-        let credential = username.isEmpty ? nil : URLCredential(user: username, password: password, persistence: .forSession)
+        if let cookies = source(for: url).cookies { headers["Cookie"] = cookies }
         do {
-            let result = try await Prober.probe(url: url, headers: headers, credential: credential, proxy: SettingsStore.shared.prefs.proxy)
+            let result = try await Prober.probe(url: url, headers: headers, credential: loginForCheck(of: url), proxy: SettingsStore.shared.prefs.proxy)
             guard !Task.isCancelled else { return }
             if result.isHLS {
                 master = await loadMaster(result.finalURL, from: url, headers: headers)
@@ -214,7 +232,7 @@ struct AddDownloadView: View {
         guard let url, case .done(let result) = probe else { return }
         // Removed from the list while this window was open: then it's a new download.
         guard DownloadManager.shared.item(item.id) != nil else { return submit(start: true) }
-        var source = base ?? NewDownload(url: url)
+        var source = source(for: url)
         if !referrer.isEmpty { source.referrer = referrer }
         source.username = username
         source.password = password
@@ -224,8 +242,7 @@ struct AddDownloadView: View {
 
     private func submit(start: Bool) {
         guard let url else { return }
-        var new = base ?? NewDownload(url: url)
-        new.url = url
+        var new = source(for: url)
         new.fileName = fileName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : fileName
         new.directory = directory
         new.category = categoryID

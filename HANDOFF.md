@@ -5,7 +5,8 @@ Shared note between the agents that work on Nidestream. Read it before you start
 ## Current state
 
 - App 1.0.8 and extension 1.3.1 are released. 1.0.8 is 1.0.7 with the privacy fixes described in the log.
-- The website's privacy policy describes 1.0.8.
+- The website's privacy policy describes 1.0.8. Not released yet, on `thedanielbolu/determined-blackwell-764c42`: cookies
+  and login stay behind when a download's address changes to another website, with a sentence about it in the policy.
 
 ## Working on now
 
@@ -13,6 +14,8 @@ Nobody.
 
 ## Next up
 
+- The owner decides when the branch above is merged and released. `docs/privacy.html` on it goes online together with the
+  app version that has the change, not before.
 - The owner uploads extension 1.3.1 to the stores: `docs/store/PUBLISHING.md`, "Updating".
 - `docs/index.html` says "coming soon" for both stores. Link the Firefox listing once the owner gives its address.
 - To decide: keep the "Download video" button off YouTube before the Chrome upload. Google can reject an extension for it.
@@ -25,8 +28,6 @@ Nobody.
 
 ## Known problems
 
-- When the user changes a download's address to another website, its old cookies and login stay with it and go to the
-  new one: Change Address, editing the address in New Download, and continuing with a new link that has no cookies.
 - Passwords that 1.0.7 and earlier left in the Keychain for dropped duplicates are still there.
 - `dropsConnectionsThatDontHelp` in the integration tests depends on timing and fails now and then on a busy Mac:
   5 of 24 runs on main at 5d1f1df, 4 of 24 with the privacy fixes.
@@ -41,9 +42,28 @@ Nobody.
 - Cookies go only to the website they were read for, meaning the same registrable domain, and never from https to http.
   `CookieScope` decides. Every new request that carries a download's headers should use it, with `RequestDelegate` for
   redirects: URLSession copies a `Cookie` header to wherever a redirect leads.
+- A download's login follows the same rule when its address changes. Change addresses with `move(to:)`, not by setting
+  `url`, and take the password of a dropped login out of the Keychain.
+- Change Address can't take a login for the new website. If that site asks for one, it sends the user to New Download,
+  which continues the same file with the login entered there.
 - macOS's own cookie store answers which suffixes are shared, so the app doesn't carry a list that goes out of date.
 
 ## Log
+
+### 2026-12-20, Claude, `thedanielbolu/determined-blackwell-764c42`, on top of 1.0.8
+
+- Cookies and login no longer go along when a download's address changes to another website, or from https to http: Change
+  Address, editing the address in New Download, and continuing an older download with a new link. The password leaves the
+  Keychain. If Change Address is refused, the download keeps both.
+- Change Address also sent a website login from Settings for the old site to the new one. It no longer does.
+- In New Download, a login typed for one website isn't used to check an address on another. It stays in the window, and is
+  used for the address shown once the user presses Download or Continue.
+- Updated `docs/privacy.html`.
+- Checked: `scripts/test.sh` passes (61 tests, 3 of them new; the ones for other sites fail with the fix taken out). Also
+  a copy of the app with its own list, settings and Keychain, against a local server standing in for several sites, with
+  the real New Download window: all 50 checks pass, and 18 of them fail on 1.0.8. These scripts aren't in the repository.
+- Not checked: the Change Address window itself (only what it calls), and any real website.
+- Left: the items under Next up and Known problems.
 
 ### 2026-12-20, Claude, released from `main`
 
