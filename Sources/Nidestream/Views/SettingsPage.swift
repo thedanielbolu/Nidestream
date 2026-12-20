@@ -83,6 +83,14 @@ struct SettingsPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .modifier(EndsBelowToolbar())
+    }
+}
+
+/// Before macOS 26 nothing softens what scrolls up behind the toolbar, and it would run through the title there.
+private struct EndsBelowToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) { content } else { content.clipped() }
     }
 }
 
@@ -410,6 +418,20 @@ private struct NetworkSettings: View {
             BoxField(title: "User agent", text: $settings.prefs.userAgent, lines: 4)
             if settings.prefs.userAgent != Preferences.safariUserAgent {
                 Button("Use Safari’s") { settings.prefs.userAgent = Preferences.safariUserAgent }
+            }
+        }
+        // They can't be added any more, but those of 1.0.6 and earlier are still used.
+        if !settings.prefs.siteLogins.isEmpty {
+            ControlGroupBox(title: "Saved website logins", note: "From an earlier version, and still used for these sites. Removing one deletes its password from your Keychain.") {
+                ForEach(settings.prefs.siteLogins) { login in
+                    SettingLine(title: "\(login.username) on \(login.host)") {
+                        Button("Remove") {
+                            Keychain.delete(account: login.keychainAccount)
+                            settings.prefs.siteLogins.removeAll { $0.id == login.id }
+                        }
+                        .accessibilityLabel("Remove the login for \(login.host)")
+                    }
+                }
             }
         }
     }

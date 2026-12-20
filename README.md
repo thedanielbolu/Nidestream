@@ -25,7 +25,8 @@ Built with Swift, SwiftUI and AppKit. No third-party dependencies.
 | Command line | `Nidestream --download <url> [--out <folder>] [--connections <n>] [--limit <KB/s>]`, and `open "nidestream://add?url=…"` (add `&silent=1` to skip the dialog). |
 | Virus check after download | Finished files get the macOS quarantine flag and "Where from" metadata, like Safari downloads, so Gatekeeper and XProtect check them when opened. |
 
-Mac-specific extras: a menu bar item with live speeds, Dock badge and Dock menu, notifications,
+Mac-specific extras: it lives in the menu bar, with live speeds, and opens at login (macOS 15 and later; turn that off
+in **Settings → General**). While a window is open it also has a Dock icon with a badge and a menu. Plus notifications,
 keeping the Mac awake while downloading, and SHA-256 checksums for finished files.
 
 ## Build and run
@@ -48,8 +49,8 @@ which is fine for your own Mac. To distribute it, sign it with a Developer ID an
 
 ## Install the browser extension
 
-Nidestream opens **Connect Your Browsers** on launch until a browser has connected (also under
-**Settings → Browsers → Connect Browsers…**). It lists your installed browsers, shows which ones are
+When you open Nidestream, it shows **Connect Your Browsers** until a browser has connected or you dismiss the reminder
+(also under **Settings → Browsers → Connect Browsers…**). It lists your installed browsers, shows which ones are
 connected, and opens each browser's extensions page for you.
 
 1. **Chrome, Edge, Brave, Vivaldi, Opera:** click **Open** beside the browser, turn on **Developer mode**,

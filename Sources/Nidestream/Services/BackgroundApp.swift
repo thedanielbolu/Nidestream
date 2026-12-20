@@ -69,10 +69,10 @@ enum BackgroundApp {
     static func openLoginItemsSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     /// Turns opening at login on the first time an installed copy runs. Never again after that, so
-    /// turning it off (in Settings or System Settings) sticks.
+    /// turning it off (in Settings or System Settings) sticks. Not on macOS 14, where the window would open at every login.
     static func offerOpenAtLoginOnce() {
         let key = "loginItem.offered"
-        guard !UserDefaults.standard.bool(forKey: key), Bundle.main.isAtStableLocation else { return }
+        guard #available(macOS 15.0, *), !UserDefaults.standard.bool(forKey: key), Bundle.main.isAtStableLocation else { return }
         UserDefaults.standard.set(true, forKey: key)
         setOpensAtLogin(true)
     }
