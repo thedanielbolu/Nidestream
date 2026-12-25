@@ -12,7 +12,7 @@ if [[ -n "${TESTING_PLUGINS:-}" ]]; then
 fi
 
 if [[ "${1:-}" == "--unit" ]]; then
-  swift test "${EXTRA[@]}"
+  swift test ${EXTRA[@]+"${EXTRA[@]}"}
   exit
 fi
 
@@ -29,4 +29,4 @@ until nc -z 127.0.0.1 "$PORT" 2>/dev/null; do
   kill -0 "$SERVER" 2>/dev/null || { echo "The test server didn't start"; exit 1; }
   sleep 0.1
 done
-NIDESTREAM_TEST_SERVER="http://127.0.0.1:$PORT" swift test "${EXTRA[@]}"
+NIDESTREAM_TEST_SERVER="http://127.0.0.1:$PORT" swift test ${EXTRA[@]+"${EXTRA[@]}"}

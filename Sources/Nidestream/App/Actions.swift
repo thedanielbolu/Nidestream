@@ -1,6 +1,7 @@
 import AppKit
-import Observation
+import Mercury
 import NidestreamCore
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 

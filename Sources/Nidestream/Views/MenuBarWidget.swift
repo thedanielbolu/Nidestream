@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import NidestreamCore
 import SwiftUI
 
@@ -40,7 +41,7 @@ struct MenuBarView: View {
                 BubbleBar(label: "Pages", items: [
                     BubbleBarItem(id: .downloads, title: "Downloads", symbol: "arrow.down.circle"),
                     BubbleBarItem(id: .finished, title: "Finished", symbol: "checkmark.circle"),
-                ], selection: $page)
+                ], size: .words(pitch: 82), selection: $page)
                 Spacer(minLength: 0)
                 round("Add Links…", "plus") { WindowPresenter.showAddLinks() }
                 round("Open Nidestream", "macwindow") { WindowPresenter.showMain() }
@@ -152,7 +153,7 @@ private struct PanelRow: View {
 
     var body: some View {
         let next = item.nextStep
-        ItemRow(symbol: item.tile.symbol, colour: item.tile.colour, title: item.record.fileName, detail: item.detailText, status: status,
+        ItemRow(symbol: item.tile.symbol, colour: item.tile.colour, title: item.record.fileName, detail: item.detailText, status: status, density: .compact,
                 actionTitle: next.title, actionSymbol: next.symbol, action: next.action)
             .background { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovered ? Mercury.rowPressed : .clear) }
             .contentShape(.rect)

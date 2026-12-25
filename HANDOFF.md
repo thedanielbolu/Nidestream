@@ -6,6 +6,8 @@ Shared note between the agents that work on Nidestream. Read it before you start
 
 - App 1.0.9 and extension 1.3.1 are released. 1.0.8 and 1.0.9 are 1.0.7 with the privacy fixes described in the log.
 - The website's privacy policy describes 1.0.9.
+- Branch `thedanielbolu/mercury-package`, not merged: the Mercury design system is a package of its own now, at
+  https://github.com/thedanielbolu/Mercury. That repository is private, so only its owner can build the app from there.
 
 ## Working on now
 
@@ -13,6 +15,8 @@ Nobody.
 
 ## Next up
 
+- Look at the app itself on `thedanielbolu/mercury-package`, then merge it. Before that, decide whether Mercury becomes
+  public: this repository is, and can't be built by others without it.
 - The owner uploads extension 1.3.1 to the stores: `docs/store/PUBLISHING.md`, "Updating".
 - `docs/index.html` says "coming soon" for both stores. Link the Firefox listing once the owner gives its address.
 - To decide: keep the "Download video" button off YouTube before the Chrome upload. Google can reject an extension for it.
@@ -37,6 +41,8 @@ Nobody.
 
 ## Decisions to keep
 
+- `Views/Theme.swift` holds what is Nidestream's own: colours, the lens, and control sizes. Components are changed in
+  Mercury, and reach the app with a new version of the package.
 - Cookies go only to the website they were read for, meaning the same registrable domain, and never from https to http.
   `CookieScope` decides. Every new request that carries a download's headers should use it, with `RequestDelegate` for
   redirects: URLSession copies a `Cookie` header to wherever a redirect leads.
@@ -49,6 +55,16 @@ Nobody.
 - macOS's own cookie store answers which suffixes are shared, so the app doesn't carry a list that goes out of date.
 
 ## Log
+
+### 2026-12-25, Claude, `thedanielbolu/mercury-package`
+
+- Took `Views/Mercury.swift` out. The app uses the Mercury package instead, with its own look in `Views/Theme.swift`.
+- `scripts/test.sh` stopped before running anything where Xcode is installed. Fixed.
+- `BrowserExtension/popup.css` keeps its own copy of Mercury's web tokens, as an extension can't load a package.
+- Checked: `scripts/test.sh` passes (66 tests). A release build for Apple silicon and Intel works. All `--render-ui` pictures
+  were compared with those of 1.0.9: they differ no more than two runs of 1.0.9 do.
+- Not checked: the app on screen, so neither Liquid Glass nor anything that moves. `scripts/build-app.sh` wasn't run.
+- Left: the items under Next up and Known problems.
 
 ### 2026-12-20, Claude, released from `main`
 

@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import NidestreamCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -71,7 +72,7 @@ private struct MainBar: View {
     private var ui: UIState { .shared }
 
     var body: some View {
-        let size = BubbleBarSize.floating, width = size.width(items: AppPage.allCases.count)
+        let size = Theme.floatingBar, width = size.width(items: AppPage.allCases.count)
         let failed = DownloadManager.shared.items.filter { $0.record.status == .failed }.count
         let hasDrop = ui.page != .settings && !ui.selection.isEmpty
         let out = (width + SelectionDrop.width) / 2 + Self.gap
@@ -88,7 +89,7 @@ private struct MainBar: View {
             SelectionDrop().offset(x: out)
                 .mask { Capsule().frame(width: dropWidth, height: 46).offset(x: dropPlace) }   // nothing shows before the glass is there
                 .opacity(hasDrop ? 1 : 0).disabled(!hasDrop).allowsHitTesting(hasDrop && isDropReady).accessibilityHidden(!hasDrop)
-            BubbleBar(label: "Pages", items: AppPage.allCases.map { BubbleBarItem(id: $0, title: $0.title, symbol: $0.symbol, badge: $0 == .downloads ? failed : 0) },
+            BubbleBar(label: "Pages", items: AppPage.allCases.map { BubbleBarItem(id: $0, title: $0.title, symbol: $0.symbol, badge: $0 == .downloads ? failed : 0, badgeMeaning: "need attention") },
                       size: size, hasGlass: false, selection: Binding(get: { ui.page }, set: { ui.go(to: $0) }))
         }
         .animation(Mercury.Motion.structure(reduceMotion: reduceMotion), value: hasDrop)
@@ -109,7 +110,7 @@ extension MainBar {
     private static func isPointer(over out: CGFloat) -> Bool {
         guard let event = NSApp.currentEvent, let window = event.window,
               [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .mouseMoved].contains(event.type) else { return false }
-        return abs(event.locationInWindow.x - window.frame.width / 2 - out) <= SelectionDrop.width / 2 && event.locationInWindow.y < Mercury.foot
+        return abs(event.locationInWindow.x - window.frame.width / 2 - out) <= SelectionDrop.width / 2 && event.locationInWindow.y < Theme.foot
     }
 }
 
@@ -589,7 +590,7 @@ private struct EmptyLibrary: View {
             }
         }
         .buttonStyle(GlassButtonStyle())
-        .padding(Mercury.margin).padding(.bottom, Mercury.foot)
+        .padding(Theme.margin).padding(.bottom, Theme.foot)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -611,7 +612,7 @@ private struct StartCards: View {
                     StartCard(title: "Import Links", detail: "From a text file", symbol: "doc.text", colour: Hue.orange) { Actions.importLinks() }
                 }
             }
-            .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, Mercury.foot)
+            .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, Theme.foot)
         }
         .scrollBounceBehavior(.basedOnSize)
     }

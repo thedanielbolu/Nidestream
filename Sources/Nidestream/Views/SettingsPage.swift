@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import NidestreamCore
 import SwiftUI
 
@@ -79,7 +80,7 @@ struct SettingsPage: View {
                 }
             }
             .frame(maxWidth: 660)
-            .padding(.horizontal, 36).padding(.top, 90).padding(.bottom, Mercury.foot + 16)   // it scrolls under both bars
+            .padding(.horizontal, 36).padding(.top, 90).padding(.bottom, Theme.foot + 16)   // it scrolls under both bars
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)

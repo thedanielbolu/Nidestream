@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import NidestreamCore
 
 // A browser started this executable as its native messaging host: start the app if needed, then quit.
@@ -13,6 +14,8 @@ UserDefaults.standard.removeObject(forKey: "AppleHighlightColor")
 if CommandLine.arguments.contains("--download") {
     exit(CommandLineDownload.run(CommandLine.arguments))
 }
+// Before anything is drawn.
+MainActor.assumeIsolated { Mercury.theme = Theme.mercury }
 // `Nidestream --render-ui <folder>` draws every screen into PNG files.
 if CommandLine.arguments.contains("--render-ui") {
     exit(MainActor.assumeIsolated { UIRender.run(CommandLine.arguments) })

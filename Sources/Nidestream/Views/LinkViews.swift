@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import NidestreamCore
 import SwiftUI
 

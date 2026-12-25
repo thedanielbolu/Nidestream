@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Mercury
 import NidestreamCore
 import SwiftUI
 

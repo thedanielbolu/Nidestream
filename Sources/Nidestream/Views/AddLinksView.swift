@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import SwiftUI
 
 /// "Add Links": paste one or many links (or a block of text containing them) and download them.

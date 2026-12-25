@@ -110,7 +110,7 @@ Sources/NidestreamCore/         Download engine (no UI)
 Sources/Nidestream/             The app
   App/                         App entry, download manager, settings, actions, command line
   Services/                    Browser bridge, clipboard monitor, scheduler, notifications, Keychain
-  Views/                       The window's pages, dialogs and menu bar panel, on the Mercury design system
+  Views/                       The window's pages, dialogs and menu bar panel, on the [Mercury](https://github.com/thedanielbolu/Mercury) design system
 BrowserExtension/            Chromium/Firefox extension (Manifest V3)
 scripts/                     Build, test, icon and test-server scripts
 ```

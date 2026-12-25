@@ -1,4 +1,5 @@
 import AppKit
+import Mercury
 import SwiftUI
 
 // What Settings and the dialogs are made of: headings over a thin line, cards, switches, boxed fields and small buttons, at
@@ -312,7 +313,7 @@ struct DialogPage<Content: View, Buttons: View>: View {
             HStack(spacing: 8) { buttons }
         }
         .buttonStyle(PillButtonStyle())
-        .padding(.horizontal, Mercury.margin).padding(.top, 14).padding(.bottom, 16)
+        .padding(.horizontal, Theme.margin).padding(.top, 14).padding(.bottom, 16)
         .frame(width: width)
         .frame(maxHeight: scrolls ? Self.tallest : nil)
         .foregroundStyle(Mercury.label)

@@ -1,5 +1,6 @@
 import AppKit
 import CoreTransferable
+import Mercury
 import NidestreamCore
 import SwiftUI
 
@@ -157,7 +158,7 @@ private struct TableTuner: NSViewRepresentable {
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let superview, let table, let clip else { return nil }
             let place = superview.convert(point, to: clip)
-            guard clip.bounds.contains(place), place.y > clip.bounds.maxY - Mercury.foot else { return nil }
+            guard clip.bounds.contains(place), place.y > clip.bounds.maxY - Theme.foot else { return nil }
             if let scroller = table.enclosingScrollView?.verticalScroller, !scroller.isHidden, scroller.bounds.contains(superview.convert(point, to: scroller)) { return nil }
             return table.hitTest(place) ?? table   // below the last row
         }
@@ -176,7 +177,7 @@ private struct TableTuner: NSViewRepresentable {
                   let scroll = table.enclosingScrollView else { return }
             self.table = table
             scroll.automaticallyAdjustsContentInsets = false
-            scroll.contentInsets.bottom = Mercury.foot
+            scroll.contentInsets.bottom = Theme.foot
             if table.frame.width > scroll.contentSize.width + 1 { table.sizeToFit() }
             let ui = UIState.shared
             isNarrow = ui.isNarrow

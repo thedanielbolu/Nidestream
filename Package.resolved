@@ -1,0 +1,15 @@
+{
+  "originHash" : "5c619283ab7961b52028fe62392de3631eb1b53bd10b32c6f8470641878dd829",
+  "pins" : [
+    {
+      "identity" : "mercury",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/thedanielbolu/Mercury.git",
+      "state" : {
+        "revision" : "a583baefe5e68ae8880f2616230cd7c21c988940",
+        "version" : "1.0.0"
+      }
+    }
+  ],
+  "version" : 3
+}
